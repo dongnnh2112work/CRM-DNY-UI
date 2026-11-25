@@ -42,6 +42,8 @@ import { ds } from "@/lib/design-tokens";
 import { isOrderDiscussionDeepLink, resolveOrderDetailTab } from "@/lib/order-detail-tab";
 import { allocatePaymentShare, contractMoneyView, nextSiblingDossierNumber, siblingOrders } from "@/lib/order-group";
 import { commissionIssue, commissionPercentOrNull, moneyAmountIssue, signedVndInputProps } from "@/lib/input-validators";
+import { countLabel } from "@/lib/count-label";
+import { runExclusive } from "@/lib/save-lock";
 import { useOrders } from "@/lib/orders-store";
 import { useNotifications } from "@/lib/notifications-store";
 import { apiErrorMessage } from "@/lib/http/message";
@@ -58,7 +60,7 @@ import { applyOrderDetailFinance, reloadOrderFinance } from "@/lib/load-api-data
 import { canLoadScope, isListSliceSettled } from "@/lib/route-data-scopes";
 import { useExpenses } from "@/lib/expenses-store";
 import { ordersApi } from "@/modules/orders/api";
-import { mapApiOrderToUi, mapUiOrderToCreateApi, mapUiOrderToUpdateApi } from "@/modules/orders/map-to-ui";
+import { deadlineOmittedOnCreate, mapApiOrderToUi, mapUiOrderToCreateApi, mapUiOrderToUpdateApi } from "@/modules/orders/map-to-ui";
 import { orderUpdateErrorMessage } from "@/modules/orders/save-error";
 import { placeholderContractNumber } from "@/modules/orders/dossier-catalog";
 import {
@@ -238,6 +240,7 @@ function OrderDetailPage() {
   const [editOpen, setEditOpen] = useState(false);
   const [addServiceOpen, setAddServiceOpen] = useState(false);
   const [saving, setSaving] = useState(false);
+  const savingRef = useRef(false);
   const [addingService, setAddingService] = useState(false);
   const [form] = Form.useForm();
   const [addServiceForm] = Form.useForm();
@@ -636,17 +639,18 @@ function OrderDetailPage() {
         submitterName: submitter.name,
         contractNumber: order.contractNumber,
       });
+      const typedDeadline = toStorageDate(values.deadline);
       const created = {
         ...mapped,
         contractId,
         commissionPercent: mapped.commissionPercent ?? formCommission,
         zaloGroupUrl: order.zaloGroupUrl,
-        deadline: toStorageDate(values.deadline),
         needsVat: order.needsVat,
       };
       upsertOrder(created);
       if (assigned.id !== sessionUser?.id) refreshInbox();
       message.success(t("order.addedService", { number: created.orderNumber, service: service.name }));
+      if (deadlineOmittedOnCreate(typedDeadline)) message.warning(t("order.deadlineNotOnCreate"));
       setAddServiceOpen(false);
     } catch (err) {
       message.error(apiErrorMessage(err, t("order.createFailed")));
@@ -775,9 +779,17 @@ function OrderDetailPage() {
             {licenseSummary.label}
             {licenseSummary.earliestExpiresAt ? ` · ${licenseSummary.earliestExpiresAt}` : ""}
           </Tag>
-          <Tag>{t("order.workFilesTag", { count: workFileCount })}</Tag>
+          <Tag>
+            {countLabel(workFileCount, t("order.workFilesTagOne"), t("order.workFilesTag", { count: workFileCount }))}
+          </Tag>
           {licenseFileCount > 0 && (
-            <Tag color="green">{t("order.licenseCountTag", { count: licenseFileCount })}</Tag>
+            <Tag color="green">
+              {countLabel(
+                licenseFileCount,
+                t("order.licenseCountTagOne"),
+                t("order.licenseCountTag", { count: licenseFileCount }),
+              )}
+            </Tag>
           )}
         </Space>
 
@@ -905,6 +917,7 @@ function OrderDetailPage() {
             if (commissionError) message.error(commissionError);
           }}
           onFinish={async (values) => {
+            await runExclusive(savingRef, async () => {
             const customer = resolveCatalogEntity(customers, values.customerId, {
               id: order.customerId,
               name: order.customerName,
@@ -1057,6 +1070,7 @@ function OrderDetailPage() {
             } finally {
               setSaving(false);
             }
+            });
           }}
         >
           <Form.Item name="customerId" label={t("common.customer")} rules={[{ required: true }]}>
@@ -1124,7 +1138,7 @@ function OrderDetailPage() {
           >
             <InputNumber precision={2} addonAfter="%" style={{ width: "100%" }} />
           </Form.Item>
-          <Form.Item name="assignedUserId" label={t("common.owner")} rules={[{ required: true }]}>
+          <Form.Item name="assignedUserId" label={t("common.owner")} rules={[{ required: true, message: t("order.selectOwner") }]}>
             <Select
               showSearch
               disabled={!canAssignPeople}
@@ -1211,7 +1225,7 @@ function OrderDetailPage() {
               {t("common.cancel")}
             </Button>
             <Button type="primary" htmlType="submit" loading={saving} disabled={saving}>
-              {t("common.save")}
+              {saving ? t("common.saving") : t("common.save")}
             </Button>
           </Space>
         </Form>
@@ -1287,7 +1301,7 @@ function OrderDetailPage() {
           >
             <InputNumber precision={2} addonAfter="%" style={{ width: "100%" }} />
           </Form.Item>
-          <Form.Item name="assignedUserId" label={t("common.owner")} rules={[{ required: true }]}>
+          <Form.Item name="assignedUserId" label={t("common.owner")} rules={[{ required: true, message: t("order.selectOwner") }]}>
             <Select
               showSearch
               disabled={!canAssignPeople}
