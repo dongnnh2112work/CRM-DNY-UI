@@ -82,11 +82,14 @@ function NewOrderPageContent() {
   const suggestedHd = useMemo(() => nextContractNumber(orders), [orders]);
 
   useEffect(() => {
-    if (!sessionUser?.id || canAssignPeople) return;
-    form.setFieldsValue({
-      assignedUserId: sessionUser.id,
-      submitterId: sessionUser.id,
-    });
+    if (!sessionUser?.id) return;
+    const currentSubmitter = form.getFieldValue("submitterId") as string | undefined;
+    if (!currentSubmitter) {
+      form.setFieldValue("submitterId", sessionUser.id);
+    }
+    if (!canAssignPeople) {
+      form.setFieldValue("assignedUserId", sessionUser.id);
+    }
   }, [sessionUser, canAssignPeople, form]);
 
   const setLineDeadline = (lineIndex: number, serviceId: string) => {
@@ -115,9 +118,8 @@ function NewOrderPageContent() {
           needsVat: false,
           customerId: prefillCustomerId,
           lines: [{}],
-          ...(!canAssignPeople && sessionUser
-            ? { assignedUserId: sessionUser.id, submitterId: sessionUser.id }
-            : {}),
+          ...(sessionUser ? { submitterId: sessionUser.id } : {}),
+          ...(!canAssignPeople && sessionUser ? { assignedUserId: sessionUser.id } : {}),
         }}
         onFinish={async (values) => {
           setSaving(true);
