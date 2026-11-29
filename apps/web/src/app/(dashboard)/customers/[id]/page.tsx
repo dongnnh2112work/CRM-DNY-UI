@@ -425,6 +425,7 @@ export default function CustomerDetailPage() {
                   status: values.status,
                   channel: values.channel,
                   customFields: collectCustomFields(values, extraFields, customer.customFields),
+                  previousCustomFields: customer.customFields,
                 }),
               );
               updateCustomer(customer.id, {

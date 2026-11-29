@@ -21,6 +21,9 @@ import { ReadMoreText } from "@/components/shared/read-more-text";
 import { useManagedColumns } from "@/components/shared/column-manager-drawer";
 import { StatusBadge } from "@/components/shared/status-badge";
 import { ds } from "@/lib/design-tokens";
+import { isReservedCustomFieldKey } from "@/lib/field-defs";
+import { ApiError } from "@/lib/http/errors";
+import { ConfigNotPersistedError } from "@/modules/config/api";
 import { translateSeedFieldLabel, translateStatusLabel } from "@/lib/i18n";
 import { tableColumnKey } from "@/lib/table-index-column";
 import { formatDisplayDate } from "@/lib/format-date";
@@ -49,7 +52,16 @@ function isMoneyField(def: FieldDefinition) {
 
 interface DynamicTableProps<T extends object> {
   fieldDefs: FieldDefinition[];
-  onFieldDefsChange?: (defs: FieldDefinition[]) => void;
+  /**
+   * Persist column definitions. May be async — reject to keep the drawer open and show an error
+   * (403 → no permission, `ConfigNotPersistedError` → BE dropped the value).
+   */
+  onFieldDefsChange?: (defs: FieldDefinition[]) => void | Promise<void>;
+  /**
+   * Whether the user may add / delete / show-hide the shared field columns.
+   * Defaults to true; pass false to make that part of the drawer read-only.
+   */
+  canManageFields?: boolean;
   /** Keys không được xóa (cột hệ thống) */
   lockedFieldKeys?: string[];
   dataSource: T[];
@@ -110,6 +122,7 @@ function statusFallbackLabel(value: string) {
 export function DynamicTable<T extends object>({
   fieldDefs,
   onFieldDefsChange,
+  canManageFields = true,
   lockedFieldKeys,
   dataSource,
   rowKey,
@@ -137,6 +150,7 @@ export function DynamicTable<T extends object>({
   const [defs, setDefs] = useState(fieldDefs);
   const [newFieldLabel, setNewFieldLabel] = useState("");
   const [newFieldType, setNewFieldType] = useState<FieldType>("text");
+  const [savingDefs, setSavingDefs] = useState(false);
   const seedKeysRef = useRef(new Set(fieldDefs.map((d) => d.key)));
 
   const locked = useMemo(
@@ -175,7 +189,8 @@ export function DynamicTable<T extends object>({
 
   const extraDirty =
     extraManagerId && JSON.stringify(extraDraft) !== JSON.stringify(extraManaged.committed);
-  const dirty = !defsEqual(defs, fieldDefs) || Boolean(extraDirty);
+  const defsDirty = canManageFields && !defsEqual(defs, fieldDefs);
+  const dirty = defsDirty || Boolean(extraDirty);
 
   const committedVisibleDefs = useMemo(
     () => [...fieldDefs].filter((d) => d.visible).sort((a, b) => a.order - b.order),
@@ -258,6 +273,7 @@ export function DynamicTable<T extends object>({
   const resolvedEmptyDescription = emptyDescription ?? t("common.noData");
 
   const toggleVisibility = (key: string) => {
+    if (!canManageFields) return;
     setDefs(defs.map((d) => (d.key === key ? { ...d, visible: !d.visible } : d)));
   };
 
@@ -269,8 +285,13 @@ export function DynamicTable<T extends object>({
       .replace(/[\u0300-\u036f]/g, "")
       .replace(/[^a-z0-9]+/g, "_")
       .replace(/^_|_$/g, "");
+    if (!canManageFields) return;
     if (!key || defs.some((d) => d.key === key)) {
       message.warning(t("col.invalidName"));
+      return;
+    }
+    if (isReservedCustomFieldKey(key, locked)) {
+      message.warning(t("col.reservedName"));
       return;
     }
     setDefs([
@@ -288,12 +309,28 @@ export function DynamicTable<T extends object>({
   };
 
   const removeField = (key: string) => {
-    if (locked.has(key)) return;
+    if (!canManageFields || locked.has(key)) return;
     setDefs(defs.filter((d) => d.key !== key));
   };
 
-  const handleSave = () => {
-    onFieldDefsChange?.(defs);
+  const handleSave = async () => {
+    if (defsDirty && onFieldDefsChange) {
+      setSavingDefs(true);
+      try {
+        await onFieldDefsChange(defs);
+      } catch (err) {
+        message.error(
+          err instanceof ApiError && err.isForbidden
+            ? t("col.saveForbidden")
+            : err instanceof ConfigNotPersistedError
+              ? t("col.notPersisted")
+              : t("col.saveFailed"),
+        );
+        return;
+      } finally {
+        setSavingDefs(false);
+      }
+    }
     extraManaged.save(extraDraft);
     message.success(t("common.savedColumns"));
     setDrawerOpen(false);
@@ -362,7 +399,7 @@ export function DynamicTable<T extends object>({
         footer={
           <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
             <Button onClick={requestClose}>{t("common.close")}</Button>
-            <Button type="primary" disabled={!dirty} onClick={handleSave}>
+            <Button type="primary" disabled={!dirty} loading={savingDefs} onClick={handleSave}>
               {t("common.save")}
             </Button>
           </div>
@@ -370,7 +407,7 @@ export function DynamicTable<T extends object>({
       >
         <Space orientation="vertical" style={{ width: "100%" }} size="middle">
           <span style={{ color: token.colorTextSecondary, fontSize: ds.fontSize.bodySm }}>
-            {t("col.saveHintEdit")}
+            {canManageFields ? t("col.saveHintEdit") : t("col.readOnlyHint")}
           </span>
           {[...defs]
             .sort((a, b) => a.order - b.order)
@@ -378,11 +415,15 @@ export function DynamicTable<T extends object>({
             const isLocked = locked.has(def.key);
             return (
               <div key={def.key} style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                <Checkbox checked={def.visible} onChange={() => toggleVisibility(def.key)} />
+                <Checkbox
+                  checked={def.visible}
+                  disabled={!canManageFields}
+                  onChange={() => toggleVisibility(def.key)}
+                />
                 <span style={{ flex: 1 }}>{translateSeedFieldLabel(def.label)}</span>
                 <Tag>{def.type}</Tag>
-                {isLocked ? (
-                  <Tooltip title={t("col.systemLocked")}>
+                {isLocked || !canManageFields ? (
+                  <Tooltip title={isLocked ? t("col.systemLocked") : t("col.readOnlyHint")}>
                     <Button size="small" type="text" disabled icon={<DeleteOutlined />} />
                   </Tooltip>
                 ) : (
@@ -422,6 +463,7 @@ export function DynamicTable<T extends object>({
             </div>
               ))
             : null}
+          {canManageFields ? (
           <div style={{ borderTop: `1px solid ${token.colorBorder}`, paddingTop: 12 }}>
             <Space.Compact style={{ width: "100%" }}>
               <Input
@@ -440,6 +482,7 @@ export function DynamicTable<T extends object>({
               <Button onClick={addField}>{t("common.add")}</Button>
             </Space.Compact>
           </div>
+          ) : null}
         </Space>
       </Drawer>
     </>

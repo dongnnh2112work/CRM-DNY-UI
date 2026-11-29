@@ -12,6 +12,8 @@ export type ApiCustomer = {
   taxId: string | null;
   /** Catalog key from UI (active / lead / archived / custom). Optional until BE persists it. */
   status?: string | null;
+  /** Values keyed by `crm.customerFields` definitions (BE: `customFields`). */
+  customFields?: Record<string, unknown> | null;
   createdAt: string;
   updatedAt: string;
 };
@@ -33,6 +35,8 @@ export type CreateCustomerBody = {
   taxId?: string;
   ownerId?: string;
   status?: string;
+  /** Update: omit = keep, only send keys that change (`null` value clears that key). */
+  customFields?: Record<string, unknown>;
 };
 
 export type UpdateCustomerBody = Partial<CreateCustomerBody>;

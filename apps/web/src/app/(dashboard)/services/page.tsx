@@ -29,6 +29,7 @@ export default function ServicesPage() {
   const canCreateService = allowMutation(apiUser, PERMISSION.serviceCreate);
   const canUpdateService = allowMutation(apiUser, PERMISSION.serviceUpdate);
   const canArchiveService = allowMutation(apiUser, PERMISSION.serviceArchive);
+  const canManageFields = allowMutation(apiUser, PERMISSION.serviceFieldsManage);
   const { services, fieldDefs, saveFieldDefs, setServiceStatus, deleteService, updateService, replaceServices } =
     useServices();
   const [query, setQuery] = useState("");
@@ -125,6 +126,7 @@ export default function ServicesPage() {
       <DynamicTable<Service>
         fieldDefs={fieldDefs}
         onFieldDefsChange={saveFieldDefs}
+        canManageFields={canManageFields}
         lockedFieldKeys={SERVICE_LOCKED_FIELD_KEYS}
         dataSource={filtered}
         rowKey="id"
