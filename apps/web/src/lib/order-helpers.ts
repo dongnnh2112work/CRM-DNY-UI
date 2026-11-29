@@ -59,20 +59,21 @@ export function serviceDisplayName(
   return "—";
 }
 
-/** DNY + YY + MM + seq (vd DNY260856). Bỏ hậu tố -1, -2 của đơn con cùng HĐ. */
-export function nextDossierNumber(orders: Order[], from = new Date()): string {
+/**
+ * DNY + YY + MM + HHmm + 2 ký tự random (vd DNY26111927K3, ~13 ký tự).
+ * Không dựa list đơn local (OWN / chưa hydrate) để tránh trùng orderNumber trên BE.
+ * Hậu tố đơn con cùng HĐ vẫn là -1, -2 (xem splitDossierNumbers).
+ */
+export function nextDossierNumber(_orders: Order[] = [], from = new Date()): string {
   const yy = String(from.getFullYear()).slice(-2);
   const mm = String(from.getMonth() + 1).padStart(2, "0");
-  const prefix = `DNY${yy}${mm}`;
-  let max = 0;
-  for (const o of orders) {
-    const base = String(o.orderNumber ?? "").replace(/-[1-9]\d*$/, "");
-    if (!base.startsWith(prefix)) continue;
-    const seqPart = base.slice(prefix.length);
-    const seq = Number(seqPart);
-    if (/^\d+$/.test(seqPart) && Number.isFinite(seq) && seq > max) max = seq;
-  }
-  return `${prefix}${String(max + 1).padStart(2, "0")}`;
+  const hh = String(from.getHours()).padStart(2, "0");
+  const mi = String(from.getMinutes()).padStart(2, "0");
+  const rand = Math.floor(Math.random() * 36 ** 2)
+    .toString(36)
+    .toUpperCase()
+    .padStart(2, "0");
+  return `DNY${yy}${mm}${hh}${mi}${rand}`;
 }
 
 export function deadlineFromService(processingDays: number, from = new Date()): string {
