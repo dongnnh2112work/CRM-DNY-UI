@@ -79,6 +79,19 @@ function personLabel(name?: string | null, id?: string | null) {
   return "—";
 }
 
+function userOptionLabel(name: string, email?: string | null) {
+  return (
+    <div style={{ lineHeight: 1.2 }}>
+      <div>{name}</div>
+      {email ? (
+        <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+          {email}
+        </Typography.Text>
+      ) : null}
+    </div>
+  );
+}
+
 function withResolvedOrderNames(order: Order): Order {
   return {
     ...order,
@@ -989,8 +1002,12 @@ function OrderDetailPage() {
               disabled={!canAssignPeople}
               optionFilterProp="label"
               loading={catalogs.usersLoading}
+              optionRender={(option) => {
+                const data = option.data as { label?: string; email?: string | null };
+                return userOptionLabel(String(data.label ?? ""), data.email);
+              }}
               options={withCurrentSelectOption(
-                activeUsers.map((u) => ({ value: u.id, label: u.name })),
+                activeUsers.map((u) => ({ value: u.id, label: u.name, email: u.email })),
                 {
                   value: order.assignedUserId,
                   label: firstUsableLabel(order.assignedUserName, lookupUserName(order.assignedUserId)),
@@ -1122,8 +1139,12 @@ function OrderDetailPage() {
               disabled={!canAssignPeople}
               optionFilterProp="label"
               loading={catalogs.usersLoading}
+              optionRender={(option) => {
+                const data = option.data as { label?: string; email?: string | null };
+                return userOptionLabel(String(data.label ?? ""), data.email);
+              }}
               options={withCurrentSelectOption(
-                activeUsers.map((u) => ({ value: u.id, label: u.name })),
+                activeUsers.map((u) => ({ value: u.id, label: u.name, email: u.email })),
                 {
                   value: order.assignedUserId,
                   label: firstUsableLabel(order.assignedUserName, lookupUserName(order.assignedUserId)),
