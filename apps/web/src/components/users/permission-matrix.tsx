@@ -5,7 +5,11 @@ import { SYSTEM_PAGES, type PageAccess, type RolePagePermissions, type SystemPag
 import { PAGE_NAV_KEY } from "@/lib/i18n";
 import { useT } from "@/lib/use-t";
 
-/** Editable View/Edit matrix for a role or per-user override. */
+/**
+ * Legacy View/Edit matrix (mock era / per-user override).
+ * A live session does not let these checkboxes hide a page that
+ * `/auth/me` permissions allow. See `canSeeMenuPage`.
+ */
 export function PermissionMatrix({
   value,
   onChange,

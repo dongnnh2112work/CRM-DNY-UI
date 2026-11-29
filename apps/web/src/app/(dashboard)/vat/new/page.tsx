@@ -5,6 +5,7 @@ import { Alert, App, Button, Col, Form, Input, InputNumber, Row, Select, Space, 
 import type { UploadProps } from "antd";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
+import { EmptyState } from "@/components/shared/empty-state";
 import { PageHeader } from "@/components/shared/page-header";
 import { PageLoading } from "@/components/shared/page-loading";
 import { confirmDiscardIfDirty } from "@/lib/confirm-discard";
@@ -14,7 +15,7 @@ import { formatVndDisplay, vndInputProps } from "@/lib/format-vnd";
 import { ACCEPT_FILE_TYPES, getAttachmentType } from "@/lib/order-workflow";
 import { useOrders } from "@/lib/orders-store";
 import type { Order } from "@/lib/types";
-import { PERMISSION } from "@/lib/rbac";
+import { allowMutation, PERMISSION } from "@/lib/rbac";
 import { useSession } from "@/lib/session/session-provider";
 import { useT } from "@/lib/use-t";
 import { VAT_TAX_RATES, orderHasContractNumber, vatAmountsFromLines } from "@/lib/vat-helpers";
@@ -50,8 +51,9 @@ function NewVatPageContent() {
   const { orders } = useOrders();
   const { getById: getCustomer } = useCustomers();
   const { addInvoice, replaceInvoices, invoices } = useVat();
-  const { can } = useSession();
+  const { can, user: apiUser } = useSession();
   const canUpload = can(PERMISSION.documentUpload);
+  const canCreateVat = allowMutation(apiUser, PERMISSION.vatCreate);
   const [selectedOrder, setSelectedOrder] = useState<Order | null>(null);
   const [saving, setSaving] = useState(false);
   const [pendingFiles, setPendingFiles] = useState<File[]>([]);
@@ -102,6 +104,15 @@ function NewVatPageContent() {
     form.setFieldValue("orderId", orderId);
     applyOrder(orderId);
   }, [applyOrder, form, message, orders, searchParams, t]);
+
+  if (!canCreateVat) {
+    return (
+      <EmptyState
+        description={t("common.noPermission")}
+        action={{ label: t("common.back"), href: "/vat" }}
+      />
+    );
+  }
 
   return (
     <>

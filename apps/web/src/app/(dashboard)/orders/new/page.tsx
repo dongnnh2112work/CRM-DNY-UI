@@ -4,7 +4,7 @@ import { MinusCircleOutlined, PlusOutlined } from "@ant-design/icons";
 import { App, Button, Checkbox, DatePicker, Form, Input, InputNumber, Select, Space, Typography } from "antd";
 import dayjs from "dayjs";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Suspense, useMemo, useState } from "react";
+import { Suspense, useEffect, useMemo, useState } from "react";
 import { PageHeader } from "@/components/shared/page-header";
 import { PageLoading } from "@/components/shared/page-loading";
 import { confirmDiscardIfDirty } from "@/lib/confirm-discard";
@@ -25,7 +25,9 @@ import {
 } from "@/lib/order-form-catalogs";
 import { useServices } from "@/lib/services-store";
 import { useUsers } from "@/lib/users-store";
+import { allowAll, canCreateOrderRecord, hasPermission, PERMISSION } from "@/lib/rbac";
 import { useSession } from "@/lib/session/session-provider";
+import { EmptyState } from "@/components/shared/empty-state";
 import { contractsApi } from "@/modules/contracts/api";
 import { ordersApi } from "@/modules/orders/api";
 import { mapApiOrderToUi, mapUiOrderToCreateApi } from "@/modules/orders/map-to-ui";
@@ -57,6 +59,13 @@ function NewOrderPageContent() {
   const { orders, replaceOrders, isContractTaken } = useOrders();
   const { users } = useUsers();
   const { user: sessionUser } = useSession();
+  const canCreateOrder = canCreateOrderRecord(sessionUser);
+  const canAssignPeople = allowAll(sessionUser, [PERMISSION.orderAssign]);
+  const missingContractCreate = Boolean(
+    sessionUser &&
+      hasPermission(sessionUser, PERMISSION.orderCreate) &&
+      !hasPermission(sessionUser, PERMISSION.contractCreate),
+  );
   const { refreshInbox } = useNotifications();
   const activeUsers = users.filter((u) => u.status === "active");
   const [form] = Form.useForm();
@@ -72,11 +81,28 @@ function NewOrderPageContent() {
 
   const suggestedHd = useMemo(() => nextContractNumber(orders), [orders]);
 
+  useEffect(() => {
+    if (!sessionUser?.id || canAssignPeople) return;
+    form.setFieldsValue({
+      assignedUserId: sessionUser.id,
+      submitterId: sessionUser.id,
+    });
+  }, [sessionUser, canAssignPeople, form]);
+
   const setLineDeadline = (lineIndex: number, serviceId: string) => {
     const svc = services.find((s) => s.id === serviceId);
     if (!svc) return;
     form.setFieldValue(["lines", lineIndex, "deadline"], dayjs(deadlineFromService(svc.processingDays)));
   };
+
+  if (!canCreateOrder) {
+    return (
+      <EmptyState
+        description={missingContractCreate ? t("order.needContractCreate") : t("common.noPermission")}
+        action={{ label: t("common.back"), href: "/orders" }}
+      />
+    );
+  }
 
   return (
     <>
@@ -89,6 +115,9 @@ function NewOrderPageContent() {
           needsVat: false,
           customerId: prefillCustomerId,
           lines: [{}],
+          ...(!canAssignPeople && sessionUser
+            ? { assignedUserId: sessionUser.id, submitterId: sessionUser.id }
+            : {}),
         }}
         onFinish={async (values) => {
           setSaving(true);
@@ -96,8 +125,19 @@ function NewOrderPageContent() {
             const customer = resolveCatalogEntity(customers, values.customerId, prefillCustomer
               ? { id: prefillCustomer.value, name: prefillCustomer.label }
               : undefined);
-            const assigned = resolveCatalogEntity(activeUsers, values.assignedUserId);
-            const submitter = resolveCatalogEntity(activeUsers, values.submitterId);
+            const self = sessionUser
+              ? { id: sessionUser.id, name: sessionUser.displayName || sessionUser.email }
+              : undefined;
+            const assigned = resolveCatalogEntity(
+              activeUsers,
+              canAssignPeople ? values.assignedUserId : sessionUser?.id,
+              canAssignPeople ? undefined : self,
+            );
+            const submitter = resolveCatalogEntity(
+              activeUsers,
+              canAssignPeople ? values.submitterId : sessionUser?.id,
+              canAssignPeople ? undefined : self,
+            );
             const lines = ((values.lines ?? []) as ServiceLine[]).filter((line) => line.serviceId);
             if (!customer || !assigned || !submitter || lines.length === 0) {
               message.error(t("common.requiredMissing"));
@@ -290,9 +330,16 @@ function NewOrderPageContent() {
         <Form.Item name="assignedUserId" label={t("common.owner")} rules={[{ required: true }]}>
           <Select
             showSearch
+            disabled={!canAssignPeople}
             optionFilterProp="label"
             loading={catalogs.usersLoading}
-            options={activeUsers.map((u) => ({ value: u.id, label: u.name }))}
+            options={
+              canAssignPeople
+                ? activeUsers.map((u) => ({ value: u.id, label: u.name }))
+                : sessionUser
+                  ? [{ value: sessionUser.id, label: sessionUser.displayName || sessionUser.email }]
+                  : []
+            }
           />
         </Form.Item>
         <Form.Item
@@ -302,9 +349,16 @@ function NewOrderPageContent() {
         >
           <Select
             showSearch
+            disabled={!canAssignPeople}
             optionFilterProp="label"
             loading={catalogs.usersLoading}
-            options={activeUsers.map((u) => ({ value: u.id, label: `${u.name} (${u.role})` }))}
+            options={
+              canAssignPeople
+                ? activeUsers.map((u) => ({ value: u.id, label: `${u.name} (${u.role})` }))
+                : sessionUser
+                  ? [{ value: sessionUser.id, label: sessionUser.displayName || sessionUser.email }]
+                  : []
+            }
           />
         </Form.Item>
         <Form.Item

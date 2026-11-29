@@ -8,17 +8,24 @@ import type {
 
 const BUILTIN_KEYS = new Set(["super_admin", "admin", "accountant", "staff", "ctv_role"]);
 
+/** Exact BE code → display key. Unknown codes keep their own lowercase key (no substring alias). */
+const EXACT_ROLE_UI: Record<string, UserRole> = {
+  SUPER_ADMIN: "super_admin",
+  ADMIN: "admin",
+  ACCOUNTING: "accountant",
+  ACCOUNTANT: "accountant",
+  SALES: "staff",
+  STAFF: "staff",
+  COLLABORATOR: "ctv_role",
+  CTV: "ctv_role",
+  MANAGER: "manager",
+  LAWYER: "lawyer",
+  LEGAL_ASSISTANT: "legal_assistant",
+};
+
 export function mapApiRoleCodeToUi(code: string): UserRole {
-  const c = code.toUpperCase();
-  if (c === "SUPER_ADMIN") return "super_admin";
-  if (c === "ADMIN") return "admin";
-  if (c === "ACCOUNTANT" || c === "ACCOUNTING") return "accountant";
-  if (c.includes("CTV") || c.includes("COLLAB")) return "ctv_role";
-  if (c === "SALES" || c === "STAFF") return "staff";
-  if (c === "MANAGER") return "manager";
-  if (c === "LAWYER") return "lawyer";
-  if (c === "LEGAL_ASSISTANT") return "legal_assistant";
-  return code.toLowerCase();
+  const exact = EXACT_ROLE_UI[code.toUpperCase()];
+  return exact ?? code.toLowerCase();
 }
 
 /** Primary API role code to send on PUT /users/:id/roles. */
@@ -68,6 +75,22 @@ export function roleCodesEqual(a: string[] | undefined, b: string[] | undefined)
   const left = [...(a ?? [])].map((c) => c.toUpperCase()).sort();
   const right = [...(b ?? [])].map((c) => c.toUpperCase()).sort();
   return left.length === right.length && left.every((code, i) => code === right[i]);
+}
+
+/**
+ * Full role set to persist. Unchanged selection (including secondary roles) does not count as a change,
+ * so callers skip PUT /users/:id/roles and avoid replacing the set with a single primary role.
+ */
+export function roleCodesForSave(args: {
+  previous?: string[];
+  selected?: string[];
+  fallbackUiRole?: string;
+}): { codes: string[]; changed: boolean } {
+  const selected = (args.selected ?? []).map((code) => code.trim()).filter(Boolean);
+  const previous = (args.previous ?? []).map((code) => code.trim()).filter(Boolean);
+  const baseline = previous.length ? previous : uiRoleToApiCodes(args.fallbackUiRole ?? "staff");
+  const codes = selected.length ? selected : baseline;
+  return { codes, changed: !roleCodesEqual(baseline, codes) };
 }
 
 export function unwrapIdentityEntity<T extends object>(raw: unknown): T | undefined {
@@ -169,6 +192,7 @@ export function mapIdentityRoleToUi(r: IdentityRole): RoleDefinition {
   const key = mapApiRoleCodeToUi(r.code);
   return {
     key,
+    code: r.code,
     label: r.name || r.code,
     builtin: BUILTIN_KEYS.has(key),
   };

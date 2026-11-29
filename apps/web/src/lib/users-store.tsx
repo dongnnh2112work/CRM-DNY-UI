@@ -27,7 +27,7 @@ type UsersContextValue = {
   rolePermissions: Record<string, RolePagePermissions>;
   getById: (id: string) => AppUser | undefined;
   getRoleLabel: (roleKey: string) => string;
-  getEffectivePermissions: (user: AppUser) => RolePagePermissions;
+  getEffectivePermissions: (user: AppUser, options?: { live?: boolean }) => RolePagePermissions;
   createUser: (user: Omit<AppUser, "id" | "createdAt"> & { id?: string }) => AppUser;
   updateUser: (id: string, patch: Partial<AppUser>) => void;
   setUserStatus: (id: string, status: UserStatus) => void;
@@ -93,9 +93,14 @@ export function UsersProvider({ children }: { children: ReactNode }) {
     [roles, locale],
   );
 
+  /**
+   * Legacy page matrix for mock mode. A live session (`live: true`) ignores
+   * `useCustomPermissions` — menu and routes follow GET /auth/me, not this grid.
+   * The Users screen edits real permission groups, not this matrix.
+   */
   const getEffectivePermissions = useCallback(
-    (user: AppUser): RolePagePermissions => {
-      if (user.useCustomPermissions && user.customPermissions) {
+    (user: AppUser, options?: { live?: boolean }): RolePagePermissions => {
+      if (!options?.live && user.useCustomPermissions && user.customPermissions) {
         return normalizePagePermissions(user.customPermissions);
       }
       return mergeStoredRoleMatrix(user.role, rolePermissions[user.role] ?? {});
@@ -206,7 +211,11 @@ export function UsersProvider({ children }: { children: ReactNode }) {
     for (const role of items) {
       const existing = byKey.get(role.key);
       if (existing?.builtin) {
-        byKey.set(role.key, { ...existing, label: role.label || existing.label });
+        byKey.set(role.key, {
+          ...existing,
+          label: role.label || existing.label,
+          code: role.code ?? existing.code,
+        });
       } else {
         byKey.set(role.key, role);
       }

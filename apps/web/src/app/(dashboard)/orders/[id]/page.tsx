@@ -67,7 +67,7 @@ import { useOrderStatusConfig } from "@/lib/order-status-store";
 import { usePayments } from "@/lib/payments-store";
 import { useServices } from "@/lib/services-store";
 import type { Order, OrderStage } from "@/lib/types";
-import { PERMISSION } from "@/lib/rbac";
+import { allowMutation, canSeeMenuPage, hasPermission, PERMISSION } from "@/lib/rbac";
 import { useSession } from "@/lib/session/session-provider";
 import { useUsers } from "@/lib/users-store";
 import { orderHasContractNumber } from "@/lib/vat-helpers";
@@ -164,6 +164,12 @@ function OrderDetailPage() {
   const { message, modal } = App.useApp();
   const { status: sessionStatus, can, user: sessionUser } = useSession();
   const canViewDiscussion = can(PERMISSION.orderView);
+  const canChangeStage = allowMutation(sessionUser, PERMISSION.orderChangeStage);
+  const canCreateVat = allowMutation(sessionUser, PERMISSION.vatCreate);
+  const canAssignPeople = allowMutation(sessionUser, PERMISSION.orderAssign);
+  const canUpdateContract = allowMutation(sessionUser, PERMISSION.contractUpdate);
+  const canViewContract = !sessionUser || hasPermission(sessionUser, PERMISSION.contractView);
+  const canOpenPayments = canSeeMenuPage({ page: "payments", apiUser: sessionUser, matrix: null });
   const requestedTab = searchParams.get("tab");
   const activeTab = resolveOrderDetailTab(requestedTab);
   const discussionRef = useRef<HTMLElement>(null);
@@ -476,7 +482,12 @@ function OrderDetailPage() {
   const siblings = siblingOrders(orders, order);
   const servicePay = allocatePaymentShare(payment, order, siblings);
   const activeServices = services.filter((s) => s.status === "active");
-  const canAddService = can(PERMISSION.orderCreate) && order.stage !== "cancelled";
+  const canAddService =
+    order.stage !== "cancelled" &&
+    (sessionUser
+      ? hasPermission(sessionUser, PERMISSION.orderCreate) &&
+        (Boolean(order.contractId) || hasPermission(sessionUser, PERMISSION.contractCreate))
+      : can(PERMISSION.orderCreate));
 
   const persist = (next: Order) => {
     commitOrder(next);
@@ -501,17 +512,26 @@ function OrderDetailPage() {
     commissionPercent?: number | string;
   }) => {
     const service = resolveCatalogEntity(services, values.serviceId);
-    const assigned = resolveCatalogEntity(activeUsers, values.assignedUserId, {
-      id: order.assignedUserId,
-      name: order.assignedUserName,
-    });
-    const submitter = resolveCatalogEntity(activeUsers, values.submitterId, {
-      id: order.submitterId,
-      name: order.submitterName,
-    });
+    const assigned = canAssignPeople
+      ? resolveCatalogEntity(activeUsers, values.assignedUserId, {
+          id: order.assignedUserId,
+          name: order.assignedUserName,
+        })
+      : { id: order.assignedUserId, name: order.assignedUserName ?? "" };
+    const submitter = canAssignPeople
+      ? resolveCatalogEntity(activeUsers, values.submitterId, {
+          id: order.submitterId,
+          name: order.submitterName,
+        })
+      : { id: order.submitterId, name: order.submitterName ?? "" };
     const value = Number(values.value);
     if (!service || !assigned || !submitter || !Number.isFinite(value)) {
       message.error(t("common.requiredMissing"));
+      return;
+    }
+
+    if (!order.contractId && sessionUser && !hasPermission(sessionUser, PERMISSION.contractCreate)) {
+      message.error(t("order.needContractCreate"));
       return;
     }
 
@@ -592,7 +612,7 @@ function OrderDetailPage() {
   };
 
   const requestStageChange = (newStage: OrderStage) => {
-    if (newStage === order.stage) return;
+    if (!canChangeStage || newStage === order.stage) return;
     const nextLabel = stageOptions.find((s) => s.value === newStage)?.label ?? newStage;
     modal.confirm({
       title: t("order.changeStage", { label: nextLabel }),
@@ -614,42 +634,48 @@ function OrderDetailPage() {
               {t("order.addServiceToContract")}
             </Button>
           ) : null}
-          <Button
-            type="primary"
-            onClick={() => {
-              if (payment) router.push(`/payments/${payment.id}`);
-              else router.push("/payments");
-            }}
-          >
-            {t("order.payment")}
-            {financeReady && servicePay
-              ? t("order.remainingAmount", { amount: formatVndDisplay(servicePay.remaining) })
-              : financeReady
-                ? ""
-                : " …"}
-          </Button>
-          <Tooltip title={!orderHasContractNumber(order) ? t("order.vatNeedsContract") : undefined}>
-            <span>
-              <Button
-                disabled={!orderHasContractNumber(order)}
-                onClick={() => router.push(`/vat/new?orderId=${order.id}`)}
-              >
-                {t("common.createVat")}
-              </Button>
-            </span>
-          </Tooltip>
-          <Popconfirm
-            title={t("order.cancelTitle")}
-            description={t("order.cancelBody")}
-            okText={t("order.cancelOk")}
-            cancelText={t("common.close")}
-            okButtonProps={{ danger: true }}
-            onConfirm={() => {
-              applyStage("cancelled");
-            }}
-          >
-            <Button danger>{t("order.cancelOk")}</Button>
-          </Popconfirm>
+          {canOpenPayments ? (
+            <Button
+              type="primary"
+              onClick={() => {
+                if (payment) router.push(`/payments/${payment.id}`);
+                else router.push("/payments");
+              }}
+            >
+              {t("order.payment")}
+              {financeReady && servicePay
+                ? t("order.remainingAmount", { amount: formatVndDisplay(servicePay.remaining) })
+                : financeReady
+                  ? ""
+                  : " …"}
+            </Button>
+          ) : null}
+          {canCreateVat ? (
+            <Tooltip title={!orderHasContractNumber(order) ? t("order.vatNeedsContract") : undefined}>
+              <span>
+                <Button
+                  disabled={!orderHasContractNumber(order)}
+                  onClick={() => router.push(`/vat/new?orderId=${order.id}`)}
+                >
+                  {t("common.createVat")}
+                </Button>
+              </span>
+            </Tooltip>
+          ) : null}
+          {canChangeStage ? (
+            <Popconfirm
+              title={t("order.cancelTitle")}
+              description={t("order.cancelBody")}
+              okText={t("order.cancelOk")}
+              cancelText={t("common.close")}
+              okButtonProps={{ danger: true }}
+              onConfirm={() => {
+                applyStage("cancelled");
+              }}
+            >
+              <Button danger>{t("order.cancelOk")}</Button>
+            </Popconfirm>
+          ) : null}
         </Space>
       </PageHeader>
       <div style={{ padding: 16 }}>
@@ -660,13 +686,14 @@ function OrderDetailPage() {
           <StatusSelect
             module="orderStage"
             value={order.stage}
+            disabled={!canChangeStage}
             options={stageOptions.map((s) => ({ value: s.value, label: s.label }))}
             onChange={(v) => requestStageChange(v as OrderStage)}
           />
           <Tag color={order.needsVat ? "blue" : "default"}>
             {order.needsVat ? t("common.withVat") : t("common.withoutVat")}
           </Tag>
-          {order.contractNumber != null ? (
+          {canViewContract && order.contractNumber != null ? (
             <Tag>{t("order.contractTag", { n: order.contractNumber })}</Tag>
           ) : null}
           <Tag color={licenseExpiryTagColor(licenseSummary.tone)}>
@@ -701,7 +728,7 @@ function OrderDetailPage() {
           </Descriptions.Item>
           <Descriptions.Item label={t("order.issueVat")}>{order.needsVat ? t("common.yes") : t("common.no")}</Descriptions.Item>
           <Descriptions.Item label={t("common.contractNo")}>
-            {order.contractNumber != null ? order.contractNumber : "—"}
+            {canViewContract && order.contractNumber != null ? order.contractNumber : "—"}
           </Descriptions.Item>
           <Descriptions.Item label={t("common.deadline")}>
             {formatDisplayDate(order.deadline)}
@@ -806,20 +833,24 @@ function OrderDetailPage() {
               id: order.serviceId,
               name: order.serviceName,
             });
-            const assigned = resolveCatalogEntity(users, values.assignedUserId, {
-              id: order.assignedUserId,
-              name: order.assignedUserName,
-            });
-            const submitter = resolveCatalogEntity(users, values.submitterId, {
-              id: order.submitterId,
-              name: order.submitterName,
-            });
+            const assigned = canAssignPeople
+              ? resolveCatalogEntity(users, values.assignedUserId, {
+                  id: order.assignedUserId,
+                  name: order.assignedUserName,
+                })
+              : { id: order.assignedUserId, name: order.assignedUserName ?? "" };
+            const submitter = canAssignPeople
+              ? resolveCatalogEntity(users, values.submitterId, {
+                  id: order.submitterId,
+                  name: order.submitterName,
+                })
+              : { id: order.submitterId, name: order.submitterName ?? "" };
             if (!customer || !service || !assigned || !submitter) {
               message.error(t("common.requiredMissing"));
               return;
             }
 
-            if (values.needsVat) {
+            if (canUpdateContract && values.needsVat) {
               const hd = Number(values.contractNumber);
               if (!hd || hd < 1) {
                 message.error(t("order.enterContractValid"));
@@ -851,17 +882,19 @@ function OrderDetailPage() {
                   commissionPercent: formCommission,
                   customerId: customer.id,
                   serviceId: service.id,
-                  submitterUserId: submitter.id,
+                  submitterUserId: canAssignPeople ? submitter.id : order.submitterId,
                   deadline,
                   zaloGroupUrl,
                 }),
               );
-              if (assigned.id !== order.assignedUserId) {
+              if (canAssignPeople && assigned.id !== order.assignedUserId) {
                 await ordersApi.assign(order.id, assigned.id);
                 if (assigned.id !== sessionUser?.id) refreshInbox();
               }
-              const nextContractNumber = values.needsVat ? String(values.contractNumber) : undefined;
+              const nextContractNumber =
+                canUpdateContract && values.needsVat ? String(values.contractNumber) : undefined;
               if (
+                canUpdateContract &&
                 order.contractId &&
                 nextContractNumber &&
                 String(order.contractNumber ?? "") !== nextContractNumber
@@ -879,13 +912,20 @@ function OrderDetailPage() {
                 serviceName: service.name || order.serviceName,
                 value,
                 commissionPercent: formCommission ?? undefined,
-                assignedUserId: assigned.id,
-                assignedUserName: assigned.name || order.assignedUserName,
-                submitterId: submitter.id,
-                submitterName: submitter.name || order.submitterName,
+                assignedUserId: canAssignPeople ? assigned.id : order.assignedUserId,
+                assignedUserName: canAssignPeople
+                  ? assigned.name || order.assignedUserName
+                  : order.assignedUserName,
+                submitterId: canAssignPeople ? submitter.id : order.submitterId,
+                submitterName: canAssignPeople
+                  ? submitter.name || order.submitterName
+                  : order.submitterName,
                 notes: values.notes,
                 needsVat: Boolean(values.needsVat),
-                contractNumber: values.needsVat ? Number(values.contractNumber) : undefined,
+                contractNumber:
+                  canUpdateContract && values.needsVat
+                    ? Number(values.contractNumber)
+                    : order.contractNumber,
                 deadline: deadline ?? undefined,
                 zaloGroupUrl: zaloGroupUrl ?? undefined,
                 vatIssueDeadline: undefined,
@@ -946,6 +986,7 @@ function OrderDetailPage() {
           <Form.Item name="assignedUserId" label={t("common.owner")} rules={[{ required: true }]}>
             <Select
               showSearch
+              disabled={!canAssignPeople}
               optionFilterProp="label"
               loading={catalogs.usersLoading}
               options={withCurrentSelectOption(
@@ -960,6 +1001,7 @@ function OrderDetailPage() {
           <Form.Item name="submitterId" label={t("common.submitter")} rules={[{ required: true }]}>
             <Select
               showSearch
+              disabled={!canAssignPeople}
               optionFilterProp="label"
               loading={catalogs.usersLoading}
               options={withCurrentSelectOption(
@@ -1004,13 +1046,13 @@ function OrderDetailPage() {
               {t("order.needsVat")}
             </Checkbox>
           </Form.Item>
-          {needsVatEdit ? (
+          {needsVatEdit && (canViewContract || canUpdateContract) ? (
             <Form.Item
               name="contractNumber"
               label={t("common.contractNo")}
-              rules={[{ required: true, message: t("order.enterContract") }]}
+              rules={[{ required: canUpdateContract, message: t("order.enterContract") }]}
             >
-              <InputNumber min={1} precision={0} style={{ width: "100%" }} />
+              <InputNumber min={1} precision={0} style={{ width: "100%" }} disabled={!canUpdateContract} />
             </Form.Item>
           ) : null}
           <Form.Item name="notes" label={t("common.note")}>
@@ -1077,6 +1119,7 @@ function OrderDetailPage() {
           <Form.Item name="assignedUserId" label={t("common.owner")} rules={[{ required: true }]}>
             <Select
               showSearch
+              disabled={!canAssignPeople}
               optionFilterProp="label"
               loading={catalogs.usersLoading}
               options={withCurrentSelectOption(
@@ -1091,6 +1134,7 @@ function OrderDetailPage() {
           <Form.Item name="submitterId" label={t("common.submitter")} rules={[{ required: true }]}>
             <Select
               showSearch
+              disabled={!canAssignPeople}
               optionFilterProp="label"
               loading={catalogs.usersLoading}
               options={withCurrentSelectOption(

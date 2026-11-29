@@ -57,7 +57,7 @@ function PayrollPageContent() {
   const [nameTick, setNameTick] = useState(0);
   const applyUrlQuery = useCallback((q: string) => setQuery(q), []);
 
-  const perms = currentUser ? getEffectivePermissions(currentUser) : null;
+  const perms = currentUser ? getEffectivePermissions(currentUser, { live: Boolean(apiUser) }) : null;
   const scope = getPayrollScope(currentUser, perms, apiUser?.permissions);
   const lookupPerms = apiUser?.permissions;
 

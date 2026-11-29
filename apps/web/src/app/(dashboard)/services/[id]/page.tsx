@@ -10,6 +10,8 @@ import { PageLoading } from "@/components/shared/page-loading";
 import { ReadMoreText } from "@/components/shared/read-more-text";
 import { ServiceForm } from "@/components/services/service-form";
 import { ds } from "@/lib/design-tokens";
+import { allowMutation, canCreateOrderRecord, PERMISSION } from "@/lib/rbac";
+import { useSession } from "@/lib/session/session-provider";
 import { getServiceFormExtraFields } from "@/lib/service-fields";
 import { useServices } from "@/lib/services-store";
 import { useT } from "@/lib/use-t";
@@ -19,6 +21,10 @@ export default function ServiceDetailPage() {
   const { id } = useParams<{ id: string }>();
   const router = useRouter();
   const { message } = App.useApp();
+  const { user: apiUser } = useSession();
+  const canEditService = allowMutation(apiUser, PERMISSION.serviceUpdate);
+  const canArchiveService = allowMutation(apiUser, PERMISSION.serviceArchive);
+  const canCreateOrder = canCreateOrderRecord(apiUser);
   const { getById, ready, updateService, setServiceStatus, deleteService, fieldDefs } = useServices();
   const service = getById(id);
   const [editOpen, setEditOpen] = useState(false);
@@ -51,20 +57,26 @@ export default function ServiceDetailPage() {
     <>
       <PageHeader breadcrumbs={[{ title: t("service.breadcrumb"), href: "/services" }, { title: service.name }]}>
         <Space wrap>
-          <Button onClick={() => setEditOpen(true)}>{t("common.edit")}</Button>
-          <Button danger={service.status === "active"} onClick={toggleStatus}>
-            {service.status === "active" ? t("common.deactivate") : t("common.activate")}
-          </Button>
-          <Popconfirm
-            title={t("service.deleteTitle")}
-            description={t("common.demoIrreversible")}
-            okText={t("common.delete")}
-            cancelText={t("common.cancel")}
-            okButtonProps={{ danger: true }}
-            onConfirm={onDelete}
-          >
-            <Button danger>{t("common.delete")}</Button>
-          </Popconfirm>
+          {canEditService ? (
+            <Button onClick={() => setEditOpen(true)}>{t("common.edit")}</Button>
+          ) : null}
+          {canArchiveService ? (
+            <Button danger={service.status === "active"} onClick={toggleStatus}>
+              {service.status === "active" ? t("common.deactivate") : t("common.activate")}
+            </Button>
+          ) : null}
+          {canArchiveService ? (
+            <Popconfirm
+              title={t("service.deleteTitle")}
+              description={t("common.demoIrreversible")}
+              okText={t("common.delete")}
+              cancelText={t("common.cancel")}
+              okButtonProps={{ danger: true }}
+              onConfirm={onDelete}
+            >
+              <Button danger>{t("common.delete")}</Button>
+            </Popconfirm>
+          ) : null}
         </Space>
       </PageHeader>
       <div style={{ padding: 16 }}>
@@ -116,8 +128,15 @@ export default function ServiceDetailPage() {
               label: t("service.notes"),
               children: (
                 <Typography.Paragraph type="secondary">
-                  {t("service.notesPlaceholder")}{" "}
-                  <Link href="/orders/new">{t("order.breadcrumbNew")}</Link>.
+                  {t("service.notesPlaceholder")}
+                  {canCreateOrder ? (
+                    <>
+                      {" "}
+                      <Link href="/orders/new">{t("order.breadcrumbNew")}</Link>.
+                    </>
+                  ) : (
+                    "."
+                  )}
                 </Typography.Paragraph>
               ),
             },

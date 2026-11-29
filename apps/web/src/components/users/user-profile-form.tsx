@@ -21,6 +21,7 @@ import { PermissionMatrix } from "@/components/users/permission-matrix";
 import { ds } from "@/lib/design-tokens";
 import { confirmDiscardIfDirty } from "@/lib/confirm-discard";
 import { useT } from "@/lib/use-t";
+import { uiRoleToApiCodes } from "@/modules/identity-admin/map-to-ui";
 import {
   emptyPagePermissions,
   type AppUser,
@@ -37,6 +38,7 @@ export type UserProfileFormValues = {
   dateOfBirth?: Dayjs | null;
   address?: string;
   role?: UserRole;
+  roleCodes?: string[];
   status?: UserStatus;
   avatar?: string;
   useCustomPermissions?: boolean;
@@ -63,6 +65,7 @@ export function UserProfileForm({
     dateOfBirth?: string;
     address?: string;
     role?: UserRole;
+    roleCodes?: string[];
     status?: UserStatus;
     avatar?: string;
     useCustomPermissions?: boolean;
@@ -100,6 +103,11 @@ export function UserProfileForm({
       dateOfBirth: user?.dateOfBirth ? dayjs(user.dateOfBirth) : null,
       address: user?.address,
       role: user?.role,
+      roleCodes: user?.roleCodes?.length
+        ? [...user.roleCodes]
+        : user?.role
+          ? uiRoleToApiCodes(user.role)
+          : [],
       status: user?.status,
       avatar: user?.avatar,
       useCustomPermissions: Boolean(user?.useCustomPermissions),
@@ -134,6 +142,7 @@ export function UserProfileForm({
           dateOfBirth: values.dateOfBirth ? values.dateOfBirth.format("YYYY-MM-DD") : undefined,
           address: values.address?.trim() || undefined,
           role: values.role,
+          roleCodes: values.roleCodes,
           status: values.status,
           ...(showAvatar ? { avatar } : {}),
           useCustomPermissions: showCustomPermissions ? useCustom : undefined,
@@ -223,17 +232,32 @@ export function UserProfileForm({
 
       {showRole ? (
         <Form.Item
-          name="role"
+          name="roleCodes"
           label={t("common.role")}
-          rules={[{ required: true, message: t("user.selectRole") }]}
+          extra={t("user.rolesHint")}
+          rules={[
+            {
+              validator: async (_, value) => {
+                if (!Array.isArray(value) || value.filter(Boolean).length === 0) {
+                  throw new Error(t("user.selectRole"));
+                }
+              },
+            },
+          ]}
         >
           <Select
+            mode="multiple"
+            optionFilterProp="label"
             options={roleOptions.map((r) => ({
-              value: r.key,
+              value: r.code ?? uiRoleToApiCodes(r.key)[0],
               label: r.builtin ? r.label : `${r.label} ${t("user.customSuffix")}`,
             }))}
-            onChange={(roleKey) => {
-              if (useCustom) seedFromRole(roleKey);
+            onChange={(codes: string[]) => {
+              const primary = codes[0];
+              const match = roleOptions.find(
+                (r) => (r.code ?? uiRoleToApiCodes(r.key)[0]) === primary,
+              );
+              if (useCustom) seedFromRole(match?.key);
             }}
           />
         </Form.Item>

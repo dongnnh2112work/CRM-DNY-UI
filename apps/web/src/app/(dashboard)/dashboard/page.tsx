@@ -25,6 +25,7 @@ import { useOrders } from "@/lib/orders-store";
 import { useOrderStatusConfig } from "@/lib/order-status-store";
 import { usePayments } from "@/lib/payments-store";
 import { buildPayroll, getPayrollScope } from "@/lib/payroll";
+import { canSeeMenuPage } from "@/lib/rbac";
 import { canLoadScope, isListSliceSettled } from "@/lib/route-data-scopes";
 import { useSession } from "@/lib/session/session-provider";
 import { ORDER_STAGE_CHART_COLORS, type Order } from "@/lib/types";
@@ -101,7 +102,16 @@ export default function DashboardPage() {
   const { listMeta } = useApiHydrate();
   const { stageOptions } = useOrderStatusConfig();
 
-  const countsReady = Boolean(listMeta.orders && listMeta.customers && listMeta.payments);
+  const pageMatrix = currentUser
+    ? getEffectivePermissions(currentUser, { live: Boolean(apiUser) })
+    : null;
+  const seeOrders = canSeeMenuPage({ page: "orders", apiUser, matrix: pageMatrix });
+  const seeCustomers = canSeeMenuPage({ page: "customers", apiUser, matrix: pageMatrix });
+  const seePayments = canSeeMenuPage({ page: "payments", apiUser, matrix: pageMatrix });
+  const countsReady =
+    (!seeOrders || Boolean(listMeta.orders)) &&
+    (!seeCustomers || Boolean(listMeta.customers)) &&
+    (!seePayments || Boolean(listMeta.payments));
   /** Revenue and status charts sum every row — wait until those lists will not grow. */
   const aggregatesReady =
     isListSliceSettled(listMeta.orders, canLoadScope("orders", apiUser?.permissions)) &&
@@ -118,11 +128,7 @@ export default function DashboardPage() {
   );
   const thisMonthKey = currentYearMonth();
   const revenueThisMonth = revenueByMonth.find((item) => item.month === thisMonthKey)?.value ?? 0;
-  const payrollScope = getPayrollScope(
-    currentUser,
-    currentUser ? getEffectivePermissions(currentUser) : null,
-    apiUser?.permissions,
-  );
+  const payrollScope = getPayrollScope(currentUser, pageMatrix, apiUser?.permissions);
   const apiPerms = apiUser?.permissions;
   const payrollReady =
     payrollScope !== "none" &&
@@ -164,6 +170,7 @@ export default function DashboardPage() {
       <PageHeader breadcrumbs={[{ title: t("nav.dashboard") }]} />
       <div style={{ padding: 16 }}>
         <Row gutter={[16, 16]}>
+          {seePayments ? (
           <Col xs={24} sm={12} lg={6}>
             {aggregatesReady ? (
               <StatCard
@@ -179,6 +186,8 @@ export default function DashboardPage() {
               </Card>
             )}
           </Col>
+          ) : null}
+          {seeOrders ? (
           <Col xs={24} sm={12} lg={6}>
             {countsReady ? (
               <StatCard
@@ -193,6 +202,8 @@ export default function DashboardPage() {
               </Card>
             )}
           </Col>
+          ) : null}
+          {seeCustomers ? (
           <Col xs={24} sm={12} lg={6}>
             {countsReady ? (
               <StatCard
@@ -207,6 +218,7 @@ export default function DashboardPage() {
               </Card>
             )}
           </Col>
+          ) : null}
           <Col xs={24} sm={12} lg={6}>
             {payrollScope === "none" ? (
               <Card size="small" className="crm-dash-card" styles={{ body: { padding: 16 } }}>
@@ -232,16 +244,20 @@ export default function DashboardPage() {
           </Col>
         </Row>
 
-        <DashboardCharts
-          ready={aggregatesReady}
-          revenueData={revenueData}
-          orderStatusData={orderStatusData}
-          highlightMonth={thisMonthKey}
-          totalOrders={totalOrders}
-        />
+        {seeOrders || seePayments ? (
+          <DashboardCharts
+            ready={aggregatesReady}
+            revenueData={seePayments ? revenueData : []}
+            orderStatusData={seeOrders ? orderStatusData : []}
+            highlightMonth={thisMonthKey}
+            totalOrders={seeOrders ? totalOrders : 0}
+          />
+        ) : null}
 
+        {seeOrders || seePayments ? (
         <Row gutter={[16, 16]} style={{ marginTop: 16 }}>
-          <Col xs={24} lg={12}>
+          {seeOrders ? (
+          <Col xs={24} lg={seePayments ? 12 : 24}>
             <Card
               title={t("dash.recentOrders")}
               size="small"
@@ -283,7 +299,9 @@ export default function DashboardPage() {
               )}
             </Card>
           </Col>
-          <Col xs={24} lg={12}>
+          ) : null}
+          {seePayments ? (
+          <Col xs={24} lg={seeOrders ? 12 : 24}>
             <Card
               title={t("dash.upcomingPayments")}
               size="small"
@@ -325,7 +343,9 @@ export default function DashboardPage() {
               )}
             </Card>
           </Col>
+          ) : null}
         </Row>
+        ) : null}
       </div>
     </>
   );

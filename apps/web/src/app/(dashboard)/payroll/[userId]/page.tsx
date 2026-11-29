@@ -60,7 +60,7 @@ function PayrollStaffPageContent() {
     isListSliceSettled(listMeta.payments, canLoadScope("payments", apiPerms)) &&
     isListSliceSettled(listMeta.expenses, canLoadScope("expenses", apiPerms));
 
-  const perms = currentUser ? getEffectivePermissions(currentUser) : null;
+  const perms = currentUser ? getEffectivePermissions(currentUser, { live: Boolean(apiUser) }) : null;
   const scope = getPayrollScope(currentUser, perms, apiUser?.permissions);
   const lookupPerms = apiUser?.permissions;
 
