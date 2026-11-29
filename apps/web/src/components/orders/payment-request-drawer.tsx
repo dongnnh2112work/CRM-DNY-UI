@@ -2,8 +2,9 @@
 
 import { App, AutoComplete, Button, Drawer, Form, Input, InputNumber } from "antd";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { useApiRefresh } from "@/components/api-hydrator";
 import { confirmDiscardIfDirty } from "@/lib/confirm-discard";
-import { expenseProjectLabel, useExpenses } from "@/lib/expenses-store";
+import { useExpenses } from "@/lib/expenses-store";
 import { vndInputProps } from "@/lib/format-vnd";
 import { apiErrorMessage } from "@/lib/http/message";
 import { useOrders } from "@/lib/orders-store";
@@ -43,6 +44,7 @@ export function PaymentRequestDrawer({
   const [form] = Form.useForm<FormValues>();
   const [saving, setSaving] = useState(false);
   const savingRef = useRef(false);
+  const refresh = useApiRefresh();
   const { currentUser } = useUsers();
   const { orders } = useOrders();
   const { expenses, addExpense, replaceExpenses } = useExpenses();
@@ -53,6 +55,13 @@ export function PaymentRequestDrawer({
     form.resetFields();
   }, [open, form]);
 
+  useEffect(() => {
+    if (!open) return;
+    // Payment request project suggestions must follow the user's visible order scope.
+    if (orders.length > 0) return;
+    void refresh(["orders"]).catch(() => undefined);
+  }, [open, orders.length, refresh]);
+
   const projectOptions = useMemo(() => {
     const seen = new Set<string>();
     const options: { value: string }[] = [];
@@ -62,17 +71,10 @@ export function PaymentRequestDrawer({
       seen.add(v.toLowerCase());
       options.push({ value: v });
     };
-    // Prefer visible orders (scope-aligned). Fallback to current expenses when orders
-    // are not hydrated yet on this route, so the dropdown is still usable.
+    // Strictly use visible orders to keep this list permission-scoped.
     for (const o of orders) push(orderProjectLabel(o));
-    if (options.length === 0) {
-      for (const e of expenses) {
-        const label = expenseProjectLabel(e);
-        if (label !== "—") push(label);
-      }
-    }
     return options;
-  }, [orders, expenses]);
+  }, [orders]);
 
   const close = () => {
     form.resetFields();
