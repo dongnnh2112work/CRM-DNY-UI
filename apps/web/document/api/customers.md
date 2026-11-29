@@ -36,6 +36,7 @@ interface Customer {
   phone: string | null;
   email: string | null;
   taxId: string | null;
+  customFields?: Record<string, unknown> | null; // keyed by crm.customerFields
   createdAt: string; // ISO
   updatedAt: string;
 }
@@ -60,6 +61,7 @@ interface CustomerListResponse {
 | legalName | string ≤500 | yes |
 | displayName | string ≤500 | yes |
 | industryOrField | string | no |
+| customFields | object | no — values keyed by `crm.customerFields`; on update omit = keep, send only changed keys (`null` clears) |
 | phone | string | no |
 | email | string | no |
 | taxId | string | no |

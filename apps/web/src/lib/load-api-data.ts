@@ -16,18 +16,22 @@ import {
   resolveEntityLookups,
 } from "@/lib/entity-lookups";
 import { canLoadScope } from "@/lib/route-data-scopes";
+import { PERMISSION } from "@/lib/rbac";
 import { hasHydratedName, looksLikeUuid } from "@/lib/order-helpers";
 import { orderGroupKey, pickPrimaryOrder, siblingOrders } from "@/lib/order-group";
 import type { AppUser, Customer, Ctv, Order, OrderExpense, PaymentRecord, Service, VatInvoice } from "@/lib/types";
 import type { AuthUser } from "@/modules/auth/api";
 import {
+  type ApiAppConfig,
   configApi,
+  CUSTOMER_FIELDS_CONFIG_KEY,
   CUSTOMER_STATUS_CATALOG_KEY,
   ORDER_STAGES_CONFIG_KEY,
   PAGE_PERMISSIONS_CONFIG_KEY,
   parseConfigValue,
   REMINDER_CONFIG_KEY,
   SERVICE_CATEGORIES_CONFIG_KEY,
+  SERVICE_FIELDS_CONFIG_KEY,
 } from "@/modules/config/api";
 import { customersApi } from "@/modules/customers/api";
 import { mapApiCustomerToUi } from "@/modules/customers/map-to-ui";
@@ -117,6 +121,8 @@ export type ApiDataApplier = {
   hydrateCustomerStatuses: (raw: unknown | null) => void;
   hydrateServiceCategories: (raw: unknown | null) => void;
   hydratePagePermissions: (raw: unknown | null) => void;
+  hydrateCustomerFields: (raw: unknown | null, opts: { canManage: boolean }) => void;
+  hydrateServiceFields: (raw: unknown | null, opts: { canManage: boolean }) => void;
   setListMeta: (scope: RefreshScope, meta: ListSliceMeta) => void;
 };
 
@@ -146,7 +152,6 @@ function mergeCustomerLocal(remote: Customer, local?: Customer): Customer {
     ...remote,
     address: local.address ?? remote.address,
     usedServiceIds: local.usedServiceIds?.length ? local.usedServiceIds : remote.usedServiceIds,
-    customFields: { ...remote.customFields, ...local.customFields },
     channel: local.channel ?? remote.channel,
   };
 }
@@ -326,9 +331,9 @@ export async function applyRemoteData(
             ) {
               items.push(pagePerms);
             }
-            return { items };
+            return { items, failed: false };
           }),
-          { items: [] as { key?: string; valueJson?: unknown }[] },
+          { items: [] as ApiAppConfig[], failed: true },
         )
       : Promise.resolve(null),
     loadUsers
@@ -785,6 +790,15 @@ export async function applyRemoteData(
     applier.hydrateCustomerStatuses(byKey.get(CUSTOMER_STATUS_CATALOG_KEY) ?? null);
     applier.hydrateServiceCategories(byKey.get(SERVICE_CATEGORIES_CONFIG_KEY) ?? null);
     applier.hydratePagePermissions(byKey.get(PAGE_PERMISSIONS_CONFIG_KEY) ?? null);
+    // Skip on a failed fetch: otherwise "no config" would reset columns and wipe the legacy key.
+    if (!apiConfig.failed) {
+      applier.hydrateCustomerFields(byKey.get(CUSTOMER_FIELDS_CONFIG_KEY) ?? null, {
+        canManage: Boolean(perms?.includes(PERMISSION.customerFieldsManage)),
+      });
+      applier.hydrateServiceFields(byKey.get(SERVICE_FIELDS_CONFIG_KEY) ?? null, {
+        canManage: Boolean(perms?.includes(PERMISSION.serviceFieldsManage)),
+      });
+    }
   }
 }
 

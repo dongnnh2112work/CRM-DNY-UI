@@ -109,6 +109,9 @@ export const ORDER_STAGES_CONFIG_KEY = "crm.orderStages";
 export const CUSTOMER_STATUS_CATALOG_KEY = "crm.customerStatusCatalog";
 export const SERVICE_CATEGORIES_CONFIG_KEY = "crm.serviceCategories";
 export const PAGE_PERMISSIONS_CONFIG_KEY = "crm.pagePermissions";
+/** Shared custom-column definitions — PATCH needs `customer.fields.manage` / `service.fields.manage`. */
+export const CUSTOMER_FIELDS_CONFIG_KEY = "crm.customerFields";
+export const SERVICE_FIELDS_CONFIG_KEY = "crm.serviceFields";
 
 /** BE sometimes stores JSON as a string; hydrate must parse before merge. */
 export function parseConfigValue(raw: unknown): unknown {

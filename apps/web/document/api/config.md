@@ -9,7 +9,17 @@
 |--------|------|------------|
 | GET | `/config` | authenticated (any) |
 | GET | `/config/:key` | authenticated (any) |
-| PATCH | `/config/:key` | `config.manage` |
+| PATCH | `/config/:key` | `config.manage` — except `crm.customerFields` → `customer.fields.manage`, `crm.serviceFields` → `service.fields.manage` |
+
+### Custom column definitions (shared, company-wide)
+
+| Key | `valueJson` | Used by |
+|-----|-------------|---------|
+| `crm.customerFields` | `{ fields: FieldDefinition[] }` | `/customers` table + forms |
+| `crm.serviceFields` | `{ fields: FieldDefinition[] }` | `/services` table + forms |
+
+`FieldDefinition = { key, label, type: "text"|"number"|"date"|"select"|"checkbox", required, order, visible, options? }`.
+FE layers these over the built-in seed columns; values live in `customFields` on the entity.
 
 ---
 

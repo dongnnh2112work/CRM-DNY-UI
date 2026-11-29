@@ -54,6 +54,7 @@ function CustomersPageContent() {
   const canAssignCustomer = allowAll(apiUser, [PERMISSION.customerAssign, PERMISSION.customerUpdate]);
   const canImportCustomer = allowAll(apiUser, [PERMISSION.customerImport, PERMISSION.customerCreate]);
   const canExportCustomer = allowMutation(apiUser, PERMISSION.customerExport);
+  const canManageFields = allowMutation(apiUser, PERMISSION.customerFieldsManage);
   const { customers, fieldDefs, saveFieldDefs, updateCustomer, deleteCustomer, addCustomers } = useCustomers();
   const { users, currentUser } = useUsers();
   const { orders } = useOrders();
@@ -286,6 +287,7 @@ function CustomersPageContent() {
       <DynamicTable<Customer>
         fieldDefs={fieldDefs}
         onFieldDefsChange={saveFieldDefs}
+        canManageFields={canManageFields}
         lockedFieldKeys={CUSTOMER_LOCKED_FIELD_KEYS}
         dataSource={filtered}
         rowKey="id"

@@ -4,18 +4,19 @@ import {
   createContext,
   useCallback,
   useContext,
-  useEffect,
   useMemo,
   useState,
   type ReactNode,
 } from "react";
-import { loadJson, saveJson } from "@/lib/demo-storage";
-import { mergeSeedFieldDefs } from "@/lib/field-defs";
+import { loadJson, removeJson } from "@/lib/demo-storage";
+import { parseFieldDefsConfig, planFieldDefsHydration, serializeFieldDefs } from "@/lib/field-defs";
 import { MOCK_SERVICES, SERVICE_FIELD_DEFS } from "@/lib/mock-services";
 import { DEFAULT_LICENSE_WARN_MONTHS, licenseWarnMonthsOf } from "@/lib/order-helpers";
 import type { FieldDefinition, Service, ServiceStatus } from "@/lib/types";
+import { SERVICE_FIELDS_CONFIG_KEY, persistAndVerifyConfig } from "@/modules/config/api";
 
-const FIELDS_KEY = "dny-crm-service-fields";
+/** Pre-server era key — read once to migrate, then deleted. */
+const LEGACY_FIELDS_KEY = "dny-crm-service-fields";
 
 export type NewServiceInput = {
   name: string;
@@ -37,7 +38,10 @@ type ServicesContextValue = {
   setServiceStatus: (id: string, status: ServiceStatus) => void;
   deleteService: (id: string) => void;
   replaceServices: (items: Service[]) => void;
-  saveFieldDefs: (defs: FieldDefinition[]) => void;
+  /** Persist shared column config (`crm.serviceFields`). Rejects when BE refuses / drops it. */
+  saveFieldDefs: (defs: FieldDefinition[]) => Promise<void>;
+  /** Apply `crm.serviceFields` from GET /config (`null` = not configured). */
+  hydrateFieldDefs: (raw: unknown | null, opts: { canManage: boolean }) => void;
   getById: (id: string) => Service | undefined;
   resetToSeed: () => void;
 };
@@ -55,24 +59,25 @@ const ServicesContext = createContext<ServicesContextValue | null>(null);
 export function ServicesProvider({ children }: { children: ReactNode }) {
   const [services, setServices] = useState<Service[]>([]);
   const [fieldDefs, setFieldDefs] = useState<FieldDefinition[]>(SERVICE_FIELD_DEFS);
-  const [ready, setReady] = useState(false);
+  // No browser storage to wait for anymore — data arrives from the API hydrator.
+  const ready = true;
 
-  useEffect(() => {
-    const storedFields = loadJson<FieldDefinition[]>(FIELDS_KEY);
-    if (storedFields && Array.isArray(storedFields)) {
-      setFieldDefs(
-        mergeSeedFieldDefs(storedFields, SERVICE_FIELD_DEFS).map((d) =>
-          d.key === "code" || d.key === "unitPrice" ? { ...d, visible: false } : d,
-        ),
+  const hydrateFieldDefs = useCallback((raw: unknown | null, opts: { canManage: boolean }) => {
+    const legacy = parseFieldDefsConfig(loadJson<unknown>(LEGACY_FIELDS_KEY));
+    removeJson(LEGACY_FIELDS_KEY);
+    const plan = planFieldDefsHydration({
+      remote: parseFieldDefsConfig(raw),
+      legacy,
+      seed: SERVICE_FIELD_DEFS,
+      canManage: opts.canManage,
+    });
+    setFieldDefs(plan.defs);
+    if (plan.push) {
+      void persistAndVerifyConfig(SERVICE_FIELDS_CONFIG_KEY, serializeFieldDefs(plan.defs)).catch(
+        () => undefined,
       );
     }
-    setReady(true);
   }, []);
-
-  useEffect(() => {
-    if (!ready) return;
-    saveJson(FIELDS_KEY, fieldDefs);
-  }, [fieldDefs, ready]);
 
   const replaceServices = useCallback((items: Service[]) => {
     setServices(items.map(normalizeService));
@@ -121,7 +126,8 @@ export function ServicesProvider({ children }: { children: ReactNode }) {
     setServices((prev) => prev.filter((s) => s.id !== id));
   }, []);
 
-  const saveFieldDefs = useCallback((defs: FieldDefinition[]) => {
+  const saveFieldDefs = useCallback(async (defs: FieldDefinition[]) => {
+    await persistAndVerifyConfig(SERVICE_FIELDS_CONFIG_KEY, serializeFieldDefs(defs));
     setFieldDefs(defs);
   }, []);
 
@@ -146,6 +152,7 @@ export function ServicesProvider({ children }: { children: ReactNode }) {
       deleteService,
       replaceServices,
       saveFieldDefs,
+      hydrateFieldDefs,
       getById,
       resetToSeed,
     }),
@@ -159,6 +166,7 @@ export function ServicesProvider({ children }: { children: ReactNode }) {
       deleteService,
       replaceServices,
       saveFieldDefs,
+      hydrateFieldDefs,
       getById,
       resetToSeed,
     ],

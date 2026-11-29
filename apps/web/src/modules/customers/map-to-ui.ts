@@ -2,6 +2,37 @@ import { packIndustryOrField, unpackIndustryOrField } from "@/lib/customer-chann
 import type { Customer, CustomerStatus } from "@/lib/types";
 import type { ApiCustomer, CreateCustomerBody, UpdateCustomerBody } from "@/modules/customers/types";
 import { isUuid } from "@/lib/http/message";
+import { isReservedCustomFieldKey } from "@/lib/field-defs";
+import { CUSTOMER_CORE_FIELD_KEYS } from "@/lib/customer-helpers";
+
+function isEmptyCustomValue(v: unknown) {
+  return v === undefined || v === null || v === "";
+}
+
+/**
+ * Custom values for the wire. `industry` stays in `industryOrField`, core keys never go here.
+ * With `previous` (update) only changed keys are sent; keys that were cleared go as `null`.
+ */
+export function toWireCustomFields(
+  next: Record<string, unknown> | undefined,
+  previous?: Record<string, unknown>,
+): Record<string, unknown> | undefined {
+  if (next === undefined) return undefined;
+  const skip = (key: string) => isReservedCustomFieldKey(key, CUSTOMER_CORE_FIELD_KEYS);
+  const out: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(next)) {
+    if (skip(key) || isEmptyCustomValue(value)) continue;
+    if (previous && JSON.stringify(previous[key]) === JSON.stringify(value)) continue;
+    out[key] = value;
+  }
+  if (previous) {
+    for (const key of Object.keys(previous)) {
+      if (skip(key) || isEmptyCustomValue(previous[key])) continue;
+      if (isEmptyCustomValue(next[key])) out[key] = null;
+    }
+  }
+  return Object.keys(out).length ? out : undefined;
+}
 
 function mapCustomerStatus(raw: string | null | undefined): CustomerStatus {
   const key = (raw ?? "").trim().toLowerCase();
@@ -21,7 +52,7 @@ export function mapApiCustomerToUi(c: ApiCustomer): Customer {
     status: mapCustomerStatus(c.status),
     createdAt: c.createdAt.slice(0, 10),
     usedServiceIds: [],
-    customFields: industry ? { industry } : {},
+    customFields: { ...(c.customFields ?? {}), ...(industry ? { industry } : {}) },
     channel,
   };
 }
@@ -50,6 +81,8 @@ export function mapUiCustomerToApi(input: {
     industryOrField: packIndustryOrField(input.channel, industry),
     status: input.status?.trim() || undefined,
   };
+  const customFields = toWireCustomFields(input.customFields);
+  if (customFields) body.customFields = customFields;
   if (isUuid(input.owner)) body.ownerId = input.owner;
   return body;
 }
@@ -64,6 +97,8 @@ export function mapUiCustomerPatchToApi(
     owner: string;
     status: string;
     customFields: Record<string, unknown>;
+    /** Values before the edit — lets us send only the keys that changed. */
+    previousCustomFields: Record<string, unknown>;
     channel: string;
   }>,
 ): UpdateCustomerBody {
@@ -90,6 +125,8 @@ export function mapUiCustomerPatchToApi(
         : undefined;
     patch.industryOrField = packIndustryOrField(input.channel, industry);
   }
+  const customFields = toWireCustomFields(input.customFields, input.previousCustomFields);
+  if (customFields) patch.customFields = customFields;
   if (isUuid(input.owner)) patch.ownerId = input.owner;
   return patch;
 }

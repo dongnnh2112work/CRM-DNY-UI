@@ -178,8 +178,8 @@ export function useRemoteList(scope: RefreshScope) {
 export function ApiHydrator({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const { status, user } = useSession();
-  const { customers, replaceCustomers } = useCustomers();
-  const { services, replaceServices } = useServices();
+  const { customers, replaceCustomers, hydrateFieldDefs: hydrateCustomerFields } = useCustomers();
+  const { services, replaceServices, hydrateFieldDefs: hydrateServiceFields } = useServices();
   const { orders, replaceOrders } = useOrders();
   const { ctvs, replaceCtvs } = useCtvs();
   const { expenses, replaceExpenses, mergeExpensesForOrder } = useExpenses();
@@ -284,6 +284,8 @@ export function ApiHydrator({ children }: { children: ReactNode }) {
       hydrateCustomerStatuses,
       hydrateServiceCategories,
       hydratePagePermissions,
+      hydrateCustomerFields,
+      hydrateServiceFields,
       setListMeta,
     }),
     [
@@ -302,6 +304,8 @@ export function ApiHydrator({ children }: { children: ReactNode }) {
       hydrateCustomerStatuses,
       hydrateServiceCategories,
       hydratePagePermissions,
+      hydrateCustomerFields,
+      hydrateServiceFields,
       setListMeta,
     ],
   );

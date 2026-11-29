@@ -4,17 +4,23 @@ import {
   createContext,
   useCallback,
   useContext,
-  useEffect,
   useMemo,
   useState,
   type ReactNode,
 } from "react";
-import { loadJson, saveJson } from "@/lib/demo-storage";
-import { mergeSeedFieldDefs, pinFieldAfter } from "@/lib/field-defs";
+import { loadJson, removeJson } from "@/lib/demo-storage";
+import {
+  parseFieldDefsConfig,
+  pinFieldAfter,
+  planFieldDefsHydration,
+  serializeFieldDefs,
+} from "@/lib/field-defs";
 import { CUSTOMER_FIELD_DEFS } from "@/lib/mock-customers";
 import type { Customer, CustomerStatus, FieldDefinition } from "@/lib/types";
+import { CUSTOMER_FIELDS_CONFIG_KEY, persistAndVerifyConfig } from "@/modules/config/api";
 
-const FIELDS_KEY = "dny-crm-customer-fields";
+/** Pre-server era key — read once to migrate, then deleted. */
+const LEGACY_FIELDS_KEY = "dny-crm-customer-fields";
 
 export type NewCustomerInput = {
   name: string;
@@ -39,7 +45,10 @@ type CustomersContextValue = {
   addCustomers: (items: Customer[]) => void;
   updateCustomer: (id: string, patch: Partial<Omit<Customer, "id">>) => void;
   deleteCustomer: (id: string) => void;
-  saveFieldDefs: (defs: FieldDefinition[]) => void;
+  /** Persist shared column config (`crm.customerFields`). Rejects when BE refuses / drops it. */
+  saveFieldDefs: (defs: FieldDefinition[]) => Promise<void>;
+  /** Apply `crm.customerFields` from GET /config (`null` = not configured). */
+  hydrateFieldDefs: (raw: unknown | null, opts: { canManage: boolean }) => void;
   getById: (id: string) => Customer | undefined;
 };
 
@@ -47,23 +56,29 @@ const CustomersContext = createContext<CustomersContextValue | null>(null);
 
 export function CustomersProvider({ children }: { children: ReactNode }) {
   const [customers, setCustomers] = useState<Customer[]>([]);
-  const [fieldDefs, setFieldDefs] = useState<FieldDefinition[]>(CUSTOMER_FIELD_DEFS);
-  const [ready, setReady] = useState(false);
+  const [fieldDefs, setFieldDefs] = useState<FieldDefinition[]>(() =>
+    pinFieldAfter(CUSTOMER_FIELD_DEFS, "createdAt", "name", CUSTOMER_FIELD_DEFS),
+  );
+  // No browser storage to wait for anymore — data arrives from the API hydrator.
+  const ready = true;
 
-  useEffect(() => {
-    const storedFields = loadJson<FieldDefinition[]>(FIELDS_KEY);
-    const merged =
-      storedFields && Array.isArray(storedFields)
-        ? mergeSeedFieldDefs(storedFields, CUSTOMER_FIELD_DEFS)
-        : CUSTOMER_FIELD_DEFS;
-    setFieldDefs(pinFieldAfter(merged, "createdAt", "name", CUSTOMER_FIELD_DEFS));
-    setReady(true);
+  const hydrateFieldDefs = useCallback((raw: unknown | null, opts: { canManage: boolean }) => {
+    const legacy = parseFieldDefsConfig(loadJson<unknown>(LEGACY_FIELDS_KEY));
+    removeJson(LEGACY_FIELDS_KEY);
+    const plan = planFieldDefsHydration({
+      remote: parseFieldDefsConfig(raw),
+      legacy,
+      seed: CUSTOMER_FIELD_DEFS,
+      canManage: opts.canManage,
+    });
+    const next = pinFieldAfter(plan.defs, "createdAt", "name", CUSTOMER_FIELD_DEFS);
+    setFieldDefs(next);
+    if (plan.push) {
+      void persistAndVerifyConfig(CUSTOMER_FIELDS_CONFIG_KEY, serializeFieldDefs(next)).catch(
+        () => undefined,
+      );
+    }
   }, []);
-
-  useEffect(() => {
-    if (!ready) return;
-    saveJson(FIELDS_KEY, fieldDefs);
-  }, [fieldDefs, ready]);
 
   const replaceCustomers = useCallback((items: Customer[]) => {
     setCustomers(items);
@@ -111,8 +126,10 @@ export function CustomersProvider({ children }: { children: ReactNode }) {
     setCustomers((prev) => prev.filter((c) => c.id !== id));
   }, []);
 
-  const saveFieldDefs = useCallback((defs: FieldDefinition[]) => {
-    setFieldDefs(pinFieldAfter(defs, "createdAt", "name", CUSTOMER_FIELD_DEFS));
+  const saveFieldDefs = useCallback(async (defs: FieldDefinition[]) => {
+    const next = pinFieldAfter(defs, "createdAt", "name", CUSTOMER_FIELD_DEFS);
+    await persistAndVerifyConfig(CUSTOMER_FIELDS_CONFIG_KEY, serializeFieldDefs(next));
+    setFieldDefs(next);
   }, []);
 
   const getById = useCallback((id: string) => customers.find((c) => c.id === id), [customers]);
@@ -128,6 +145,7 @@ export function CustomersProvider({ children }: { children: ReactNode }) {
       updateCustomer,
       deleteCustomer,
       saveFieldDefs,
+      hydrateFieldDefs,
       getById,
     }),
     [
@@ -140,6 +158,7 @@ export function CustomersProvider({ children }: { children: ReactNode }) {
       updateCustomer,
       deleteCustomer,
       saveFieldDefs,
+      hydrateFieldDefs,
       getById,
     ],
   );
