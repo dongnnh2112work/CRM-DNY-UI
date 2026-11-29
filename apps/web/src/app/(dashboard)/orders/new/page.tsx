@@ -25,7 +25,9 @@ import {
 } from "@/lib/order-form-catalogs";
 import { useServices } from "@/lib/services-store";
 import { useUsers } from "@/lib/users-store";
+import { allowMutation, PERMISSION } from "@/lib/rbac";
 import { useSession } from "@/lib/session/session-provider";
+import { EmptyState } from "@/components/shared/empty-state";
 import { contractsApi } from "@/modules/contracts/api";
 import { ordersApi } from "@/modules/orders/api";
 import { mapApiOrderToUi, mapUiOrderToCreateApi } from "@/modules/orders/map-to-ui";
@@ -57,6 +59,7 @@ function NewOrderPageContent() {
   const { orders, replaceOrders, isContractTaken } = useOrders();
   const { users } = useUsers();
   const { user: sessionUser } = useSession();
+  const canCreateOrder = allowMutation(sessionUser, PERMISSION.orderCreate);
   const { refreshInbox } = useNotifications();
   const activeUsers = users.filter((u) => u.status === "active");
   const [form] = Form.useForm();
@@ -77,6 +80,15 @@ function NewOrderPageContent() {
     if (!svc) return;
     form.setFieldValue(["lines", lineIndex, "deadline"], dayjs(deadlineFromService(svc.processingDays)));
   };
+
+  if (!canCreateOrder) {
+    return (
+      <EmptyState
+        description={t("common.noPermission")}
+        action={{ label: t("common.back"), href: "/orders" }}
+      />
+    );
+  }
 
   return (
     <>

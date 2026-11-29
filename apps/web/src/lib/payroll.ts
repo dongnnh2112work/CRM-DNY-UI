@@ -8,7 +8,13 @@ import {
 import { allocatePaymentShare, siblingOrders } from "@/lib/order-group";
 import type { Order, OrderExpense, PaymentRecord, RolePagePermissions } from "@/lib/types";
 
-/** `commission.view` (hoặc matrix payroll.edit) = cả công ty. User đã login = lương của mình. */
+/**
+ * `commission.view` = bảng lương cả công ty.
+ * Không có mã đó: phiếu của chính mình khi ma trận còn `payroll.view`
+ * (không có capability "xem lương của tôi" trong catalog).
+ * Phiên BE không dùng `matrix.payroll.edit` để nới thành cả công ty.
+ * Mock (không truyền `apiPermissions`) vẫn dùng `payroll.edit` cho phạm vi cả công ty.
+ */
 export type PayrollScope = "all" | "self" | "none";
 
 export function getPayrollScope(
@@ -17,7 +23,10 @@ export function getPayrollScope(
   apiPermissions?: string[] | null,
 ): PayrollScope {
   if (!user) return "none";
-  if (apiPermissions?.includes("commission.view") || perms?.payroll?.edit) return "all";
+  const live = apiPermissions != null;
+  if (live && apiPermissions.includes("commission.view")) return "all";
+  if (!live && perms?.payroll?.edit) return "all";
+  if (perms?.payroll?.view === false) return "none";
   return "self";
 }
 

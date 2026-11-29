@@ -67,7 +67,7 @@ import { useOrderStatusConfig } from "@/lib/order-status-store";
 import { usePayments } from "@/lib/payments-store";
 import { useServices } from "@/lib/services-store";
 import type { Order, OrderStage } from "@/lib/types";
-import { PERMISSION } from "@/lib/rbac";
+import { allowMutation, canSeeMenuPage, PERMISSION } from "@/lib/rbac";
 import { useSession } from "@/lib/session/session-provider";
 import { useUsers } from "@/lib/users-store";
 import { orderHasContractNumber } from "@/lib/vat-helpers";
@@ -164,6 +164,9 @@ function OrderDetailPage() {
   const { message, modal } = App.useApp();
   const { status: sessionStatus, can, user: sessionUser } = useSession();
   const canViewDiscussion = can(PERMISSION.orderView);
+  const canChangeStage = allowMutation(sessionUser, PERMISSION.orderChangeStage);
+  const canCreateVat = allowMutation(sessionUser, PERMISSION.vatCreate);
+  const canOpenPayments = canSeeMenuPage({ page: "payments", apiUser: sessionUser, matrix: null });
   const requestedTab = searchParams.get("tab");
   const activeTab = resolveOrderDetailTab(requestedTab);
   const discussionRef = useRef<HTMLElement>(null);
@@ -592,7 +595,7 @@ function OrderDetailPage() {
   };
 
   const requestStageChange = (newStage: OrderStage) => {
-    if (newStage === order.stage) return;
+    if (!canChangeStage || newStage === order.stage) return;
     const nextLabel = stageOptions.find((s) => s.value === newStage)?.label ?? newStage;
     modal.confirm({
       title: t("order.changeStage", { label: nextLabel }),
@@ -614,42 +617,48 @@ function OrderDetailPage() {
               {t("order.addServiceToContract")}
             </Button>
           ) : null}
-          <Button
-            type="primary"
-            onClick={() => {
-              if (payment) router.push(`/payments/${payment.id}`);
-              else router.push("/payments");
-            }}
-          >
-            {t("order.payment")}
-            {financeReady && servicePay
-              ? t("order.remainingAmount", { amount: formatVndDisplay(servicePay.remaining) })
-              : financeReady
-                ? ""
-                : " …"}
-          </Button>
-          <Tooltip title={!orderHasContractNumber(order) ? t("order.vatNeedsContract") : undefined}>
-            <span>
-              <Button
-                disabled={!orderHasContractNumber(order)}
-                onClick={() => router.push(`/vat/new?orderId=${order.id}`)}
-              >
-                {t("common.createVat")}
-              </Button>
-            </span>
-          </Tooltip>
-          <Popconfirm
-            title={t("order.cancelTitle")}
-            description={t("order.cancelBody")}
-            okText={t("order.cancelOk")}
-            cancelText={t("common.close")}
-            okButtonProps={{ danger: true }}
-            onConfirm={() => {
-              applyStage("cancelled");
-            }}
-          >
-            <Button danger>{t("order.cancelOk")}</Button>
-          </Popconfirm>
+          {canOpenPayments ? (
+            <Button
+              type="primary"
+              onClick={() => {
+                if (payment) router.push(`/payments/${payment.id}`);
+                else router.push("/payments");
+              }}
+            >
+              {t("order.payment")}
+              {financeReady && servicePay
+                ? t("order.remainingAmount", { amount: formatVndDisplay(servicePay.remaining) })
+                : financeReady
+                  ? ""
+                  : " …"}
+            </Button>
+          ) : null}
+          {canCreateVat ? (
+            <Tooltip title={!orderHasContractNumber(order) ? t("order.vatNeedsContract") : undefined}>
+              <span>
+                <Button
+                  disabled={!orderHasContractNumber(order)}
+                  onClick={() => router.push(`/vat/new?orderId=${order.id}`)}
+                >
+                  {t("common.createVat")}
+                </Button>
+              </span>
+            </Tooltip>
+          ) : null}
+          {canChangeStage ? (
+            <Popconfirm
+              title={t("order.cancelTitle")}
+              description={t("order.cancelBody")}
+              okText={t("order.cancelOk")}
+              cancelText={t("common.close")}
+              okButtonProps={{ danger: true }}
+              onConfirm={() => {
+                applyStage("cancelled");
+              }}
+            >
+              <Button danger>{t("order.cancelOk")}</Button>
+            </Popconfirm>
+          ) : null}
         </Space>
       </PageHeader>
       <div style={{ padding: 16 }}>
@@ -660,6 +669,7 @@ function OrderDetailPage() {
           <StatusSelect
             module="orderStage"
             value={order.stage}
+            disabled={!canChangeStage}
             options={stageOptions.map((s) => ({ value: s.value, label: s.label }))}
             onChange={(v) => requestStageChange(v as OrderStage)}
           />

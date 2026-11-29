@@ -47,6 +47,7 @@ import { ordersApi } from "@/modules/orders/api";
 import { useOrderStatusConfig } from "@/lib/order-status-store";
 import { usePayments } from "@/lib/payments-store";
 import { useExpenses } from "@/lib/expenses-store";
+import { allowMutation, canEditPage, canSeeMenuPage, PERMISSION } from "@/lib/rbac";
 import { canLoadScope, isListSliceSettled } from "@/lib/route-data-scopes";
 import { useSession } from "@/lib/session/session-provider";
 import { getStatusMeta } from "@/lib/status-config";
@@ -82,8 +83,11 @@ export default function OrdersPage() {
     isListSliceSettled(listMeta.payments, canLoadScope("payments", apiPerms)) &&
     isListSliceSettled(listMeta.expenses, canLoadScope("expenses", apiPerms));
   const perms = currentUser ? getEffectivePermissions(currentUser) : null;
-  const canViewStages = Boolean(perms?.order_statuses?.view);
-  const canEditStages = Boolean(perms?.order_statuses?.edit);
+  const canViewStages = canSeeMenuPage({ page: "order_statuses", apiUser, matrix: perms });
+  const canEditStages = canEditPage({ page: "order_statuses", apiUser, matrix: perms });
+  const canCreateOrder = allowMutation(apiUser, PERMISSION.orderCreate);
+  const canAssignOrder = allowMutation(apiUser, PERMISSION.orderAssign);
+  const canChangeStage = allowMutation(apiUser, PERMISSION.orderChangeStage);
   const [viewMode, setViewMode] = useState<"kanban" | "table">("kanban");
   const [userFilter, setUserFilter] = useState<string>("all");
   const [monthFilter, setMonthFilter] = useState<string>("all");
@@ -169,6 +173,7 @@ export default function OrdersPage() {
   const clearSelection = () => setSelectedRowKeys([]);
 
   const handleMove = async (orderId: string, newStage: OrderStage) => {
+    if (!canChangeStage) return false;
     const order = orders.find((o) => o.id === orderId);
     if (!order || order.stage === newStage) return false;
 
@@ -284,7 +289,9 @@ export default function OrdersPage() {
   const listEmptyAction =
     hasActiveFilters && orders.length > 0
       ? undefined
-      : { label: t("common.createOrder"), href: "/orders/new" };
+      : canCreateOrder
+        ? { label: t("common.createOrder"), href: "/orders/new" }
+        : undefined;
 
   const columns: TableColumnsType<Order> = useMemo(
     () => [
@@ -341,6 +348,7 @@ export default function OrdersPage() {
         <StatusSelect
           module="orderStage"
           value={s}
+          disabled={!canChangeStage}
           options={stageOptions.map((opt) => ({ value: opt.value, label: opt.label }))}
           onChange={(v) => requestStageChange(r, v as OrderStage)}
         />
@@ -428,7 +436,7 @@ export default function OrdersPage() {
       sorter: (a, b) => compareText(a.assignedUserName, b.assignedUserName),
     },
   ],
-    [t, stageOptions, requestStageChange, cashflowByOrder, cashflowMonth, cashflowReady, services, orders],
+    [t, stageOptions, requestStageChange, cashflowByOrder, cashflowMonth, cashflowReady, services, orders, canChangeStage],
   );
 
   return (
@@ -447,7 +455,9 @@ export default function OrdersPage() {
           setDateRange(v);
           clearSelection();
         }}
-        primaryAction={{ label: t("order.newCta"), href: "/orders/new" }}
+        primaryAction={
+          canCreateOrder ? { label: t("order.newCta"), href: "/orders/new" } : undefined
+        }
       >
         <Select
           value={userFilter}
@@ -526,9 +536,11 @@ export default function OrdersPage() {
               <Button size="small" onClick={bulkExport}>
                 {t("common.exportExcel")}
               </Button>
-              <Button size="small" onClick={() => setAssignOpen(true)}>
-                {t("common.assign")}
-              </Button>
+              {canAssignOrder ? (
+                <Button size="small" onClick={() => setAssignOpen(true)}>
+                  {t("common.assign")}
+                </Button>
+              ) : null}
             </BulkActionBar>
           }
         />

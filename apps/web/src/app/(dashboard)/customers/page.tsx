@@ -23,6 +23,7 @@ import { lookupUserName } from "@/lib/entity-lookups";
 import { exportRowsToXlsx } from "@/lib/export-xlsx";
 import { apiErrorMessage } from "@/lib/http/message";
 import { useOrders } from "@/lib/orders-store";
+import { allowMutation, PERMISSION } from "@/lib/rbac";
 import { useSession } from "@/lib/session/session-provider";
 import { useServices } from "@/lib/services-store";
 import { isInDateRange, type DateRangeValue } from "@/lib/date-range";
@@ -47,7 +48,12 @@ function CustomersPageContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const { message } = App.useApp();
-  const { can } = useSession();
+  const { can, user: apiUser } = useSession();
+  const canUpdateCustomer = allowMutation(apiUser, PERMISSION.customerUpdate);
+  const canDeleteCustomer = allowMutation(apiUser, PERMISSION.customerDelete);
+  const canAssignCustomer = allowMutation(apiUser, PERMISSION.customerAssign);
+  const canImportCustomer = allowMutation(apiUser, PERMISSION.customerImport);
+  const canExportCustomer = allowMutation(apiUser, PERMISSION.customerExport);
   const { customers, fieldDefs, saveFieldDefs, updateCustomer, deleteCustomer, addCustomers } = useCustomers();
   const { users, currentUser } = useUsers();
   const { orders } = useOrders();
@@ -265,12 +271,16 @@ function CustomersPageContent() {
           options={[{ value: "all", label: t("customer.allOwners") }, ...ownerOptions]}
         />
         <Space>
-          <Button icon={<UploadOutlined />} onClick={() => setImportOpen(true)}>
-            {t("common.importExcel")}
-          </Button>
-          <Button icon={<DownloadOutlined />} onClick={exportAllVisible}>
-            {t("common.export")}
-          </Button>
+          {canImportCustomer ? (
+            <Button icon={<UploadOutlined />} onClick={() => setImportOpen(true)}>
+              {t("common.importExcel")}
+            </Button>
+          ) : null}
+          {canExportCustomer ? (
+            <Button icon={<DownloadOutlined />} onClick={exportAllVisible}>
+              {t("common.export")}
+            </Button>
+          ) : null}
         </Space>
       </PageHeader>
       <DynamicTable<Customer>
@@ -306,27 +316,32 @@ function CustomersPageContent() {
               <StatusSelect
                 module="customer"
                 value={String(value)}
+                disabled={!canUpdateCustomer}
                 options={statusOptions}
                 onChange={async (v) => {
                   if (v === record.status) return;
                   const ok = await persistStatus(record.id, v as CustomerStatus);
                   if (ok) message.success(t("customer.statusUpdated"));
                 }}
-                manage={{
-                  takenColors: statusOptions.map((s) => s.color),
-                  onColorChange: (key, hex) => updateStatus(key, { color: hex }),
-                  onAdd: (label) => addStatus(label),
-                  onRemove: (key) => {
-                    const inUse = customers.filter((c) => c.status === key).length;
-                    if (inUse > 0) {
-                      return {
-                        ok: false,
-                        reason: t("common.cannotDeleteInUse", { count: inUse }),
-                      };
-                    }
-                    return removeStatus(key);
-                  },
-                }}
+                manage={
+                  canUpdateCustomer
+                    ? {
+                        takenColors: statusOptions.map((s) => s.color),
+                        onColorChange: (key, hex) => updateStatus(key, { color: hex }),
+                        onAdd: (label) => addStatus(label),
+                        onRemove: (key) => {
+                          const inUse = customers.filter((c) => c.status === key).length;
+                          if (inUse > 0) {
+                            return {
+                              ok: false,
+                              reason: t("common.cannotDeleteInUse", { count: inUse }),
+                            };
+                          }
+                          return removeStatus(key);
+                        },
+                      }
+                    : undefined
+                }
               />
             ),
           },
@@ -339,53 +354,63 @@ function CustomersPageContent() {
             ),
           },
         }}
-        enableRowSelection
+        enableRowSelection={canUpdateCustomer || canDeleteCustomer || canAssignCustomer || canExportCustomer}
         selectedRowKeys={selectedRowKeys}
         onSelectedRowKeysChange={setSelectedRowKeys}
         bulkToolbar={
           <BulkActionBar count={selectedCount}>
-            <Popconfirm
-              title={t("customer.setActiveN", { count: selectedCount })}
-              okText={t("common.confirm")}
-              cancelText={t("common.cancel")}
-              onConfirm={() => bulkSetStatus("active")}
-            >
-              <Button size="small">{t("status.customer.active")}</Button>
-            </Popconfirm>
-            <Popconfirm
-              title={t("customer.setLeadN", { count: selectedCount })}
-              okText={t("common.confirm")}
-              cancelText={t("common.cancel")}
-              onConfirm={() => bulkSetStatus("lead")}
-            >
-              <Button size="small">{t("status.customer.lead")}</Button>
-            </Popconfirm>
-            <Popconfirm
-              title={t("customer.archiveN", { count: selectedCount })}
-              okText={t("customer.archiveOk")}
-              cancelText={t("common.cancel")}
-              onConfirm={() => bulkSetStatus("archived")}
-            >
-              <Button size="small">{t("customer.archiveOk")}</Button>
-            </Popconfirm>
-            <Button size="small" onClick={() => setAssignOpen(true)}>
-              {t("common.assign")}
-            </Button>
-            <Button size="small" onClick={bulkExport}>
-              {t("common.exportExcel")}
-            </Button>
-            <Popconfirm
-              title={t("customer.deleteN", { count: selectedCount })}
-              description={t("common.applyCurrentPage")}
-              okText={t("common.delete")}
-              cancelText={t("common.cancel")}
-              okButtonProps={{ danger: true }}
-              onConfirm={bulkDelete}
-            >
-              <Button size="small" danger>
-                {t("common.delete")}
+            {canUpdateCustomer ? (
+              <>
+                <Popconfirm
+                  title={t("customer.setActiveN", { count: selectedCount })}
+                  okText={t("common.confirm")}
+                  cancelText={t("common.cancel")}
+                  onConfirm={() => bulkSetStatus("active")}
+                >
+                  <Button size="small">{t("status.customer.active")}</Button>
+                </Popconfirm>
+                <Popconfirm
+                  title={t("customer.setLeadN", { count: selectedCount })}
+                  okText={t("common.confirm")}
+                  cancelText={t("common.cancel")}
+                  onConfirm={() => bulkSetStatus("lead")}
+                >
+                  <Button size="small">{t("status.customer.lead")}</Button>
+                </Popconfirm>
+                <Popconfirm
+                  title={t("customer.archiveN", { count: selectedCount })}
+                  okText={t("customer.archiveOk")}
+                  cancelText={t("common.cancel")}
+                  onConfirm={() => bulkSetStatus("archived")}
+                >
+                  <Button size="small">{t("customer.archiveOk")}</Button>
+                </Popconfirm>
+              </>
+            ) : null}
+            {canAssignCustomer ? (
+              <Button size="small" onClick={() => setAssignOpen(true)}>
+                {t("common.assign")}
               </Button>
-            </Popconfirm>
+            ) : null}
+            {canExportCustomer ? (
+              <Button size="small" onClick={bulkExport}>
+                {t("common.exportExcel")}
+              </Button>
+            ) : null}
+            {canDeleteCustomer ? (
+              <Popconfirm
+                title={t("customer.deleteN", { count: selectedCount })}
+                description={t("common.applyCurrentPage")}
+                okText={t("common.delete")}
+                cancelText={t("common.cancel")}
+                okButtonProps={{ danger: true }}
+                onConfirm={bulkDelete}
+              >
+                <Button size="small" danger>
+                  {t("common.delete")}
+                </Button>
+              </Popconfirm>
+            ) : null}
           </BulkActionBar>
         }
         emptyDescription={

@@ -3,6 +3,7 @@
 import { App, Button, Form, Input, Select, Space } from "antd";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { EmptyState } from "@/components/shared/empty-state";
 import { ExtraFormFields } from "@/components/shared/extra-form-fields";
 import { PageHeader } from "@/components/shared/page-header";
 import { confirmDiscardIfDirty } from "@/lib/confirm-discard";
@@ -10,6 +11,8 @@ import { ds } from "@/lib/design-tokens";
 import { collectCustomFields, getCustomerFormExtraFields } from "@/lib/customer-helpers";
 import { useCustomers } from "@/lib/customers-store";
 import { apiErrorMessage } from "@/lib/http/message";
+import { allowMutation, PERMISSION } from "@/lib/rbac";
+import { useSession } from "@/lib/session/session-provider";
 import { useServices } from "@/lib/services-store";
 import { useUsers } from "@/lib/users-store";
 import { customersApi } from "@/modules/customers/api";
@@ -23,9 +26,20 @@ export default function NewCustomerPage() {
   const { addCustomers, fieldDefs } = useCustomers();
   const { users } = useUsers();
   const { services } = useServices();
+  const { user: apiUser } = useSession();
+  const canCreateCustomer = allowMutation(apiUser, PERMISSION.customerCreate);
   const [form] = Form.useForm();
   const [saving, setSaving] = useState(false);
   const extraFields = getCustomerFormExtraFields(fieldDefs);
+
+  if (!canCreateCustomer) {
+    return (
+      <EmptyState
+        description={t("common.noPermission")}
+        action={{ label: t("common.back"), href: "/customers" }}
+      />
+    );
+  }
 
   return (
     <>

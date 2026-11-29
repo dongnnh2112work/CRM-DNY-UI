@@ -93,6 +93,11 @@ export function UsersProvider({ children }: { children: ReactNode }) {
     [roles, locale],
   );
 
+  /**
+   * Legacy page matrix. Live menu/route checks ignore `view: false` on pages
+   * that map to a backend capability (`canSeeMenuPage`). Mock mode still uses this.
+   * The Users screen edits real permission groups, not this matrix.
+   */
   const getEffectivePermissions = useCallback(
     (user: AppUser): RolePagePermissions => {
       if (user.useCustomPermissions && user.customPermissions) {

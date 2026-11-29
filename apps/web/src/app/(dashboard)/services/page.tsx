@@ -1,6 +1,7 @@
 "use client";
 
 import { App, Button, Modal, Popconfirm, Typography } from "antd";
+import { useRouter } from "next/navigation";
 import { useCallback, useState, type Key } from "react";
 import { BulkActionBar } from "@/components/shared/bulk-action-bar";
 import { DynamicTable } from "@/components/shared/dynamic-table";
@@ -12,6 +13,8 @@ import { isInDateRange, type DateRangeValue } from "@/lib/date-range";
 import { SERVICE_LOCKED_FIELD_KEYS, serviceMatchesQuery } from "@/lib/service-fields";
 import { useServices } from "@/lib/services-store";
 import { apiErrorMessage } from "@/lib/http/message";
+import { allowMutation, PERMISSION } from "@/lib/rbac";
+import { useSession } from "@/lib/session/session-provider";
 import type { Service } from "@/lib/types";
 import { servicesApi } from "@/modules/services/api";
 import { mapApiServiceToUi, mapUiServiceToApi } from "@/modules/services/map-to-ui";
@@ -20,7 +23,12 @@ import { useT } from "@/lib/use-t";
 
 export default function ServicesPage() {
   const t = useT();
+  const router = useRouter();
   const { message } = App.useApp();
+  const { user: apiUser } = useSession();
+  const canCreateService = allowMutation(apiUser, PERMISSION.serviceCreate);
+  const canUpdateService = allowMutation(apiUser, PERMISSION.serviceUpdate);
+  const canArchiveService = allowMutation(apiUser, PERMISSION.serviceArchive);
   const { services, fieldDefs, saveFieldDefs, setServiceStatus, deleteService, updateService, replaceServices } =
     useServices();
   const [query, setQuery] = useState("");
@@ -110,7 +118,9 @@ export default function ServicesPage() {
           setDateRange(v);
           clearSelection();
         }}
-        primaryAction={{ label: t("service.newCta"), onClick: openCreate }}
+        primaryAction={
+          canCreateService ? { label: t("service.newCta"), onClick: openCreate } : undefined
+        }
       />
       <DynamicTable<Service>
         fieldDefs={fieldDefs}
@@ -121,11 +131,16 @@ export default function ServicesPage() {
         columnManagerKey="services"
         remote={servicesRemote}
         statusModule="service"
-        linkField={{ key: "name", onClick: openEdit }}
-        enableRowSelection
+        linkField={{
+          key: "name",
+          onClick: (record) =>
+            canUpdateService ? openEdit(record) : router.push(`/services/${record.id}`),
+        }}
         selectedRowKeys={selectedRowKeys}
         onSelectedRowKeysChange={setSelectedRowKeys}
+        enableRowSelection={canArchiveService}
         bulkToolbar={
+          canArchiveService ? (
           <BulkActionBar count={selectedCount}>
             <Popconfirm
               title={t("service.activateN", { count: selectedCount })}
@@ -156,6 +171,7 @@ export default function ServicesPage() {
               </Button>
             </Popconfirm>
           </BulkActionBar>
+          ) : undefined
         }
         emptyDescription={
           (query.trim() || dateRange?.[0] || dateRange?.[1]) && services.length > 0
@@ -165,7 +181,9 @@ export default function ServicesPage() {
         emptyAction={
           (query.trim() || dateRange?.[0] || dateRange?.[1]) && services.length > 0
             ? undefined
-            : { label: t("common.createService"), onClick: openCreate }
+            : canCreateService
+              ? { label: t("common.createService"), onClick: openCreate }
+              : undefined
         }
       />
 

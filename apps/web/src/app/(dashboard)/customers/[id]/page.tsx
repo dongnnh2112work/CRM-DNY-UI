@@ -41,6 +41,8 @@ import { formatDisplayDate } from "@/lib/format-date";
 import { formatVndDisplay } from "@/lib/format-vnd";
 import { apiErrorMessage } from "@/lib/http/message";
 import { useOrders } from "@/lib/orders-store";
+import { allowMutation, PERMISSION } from "@/lib/rbac";
+import { useSession } from "@/lib/session/session-provider";
 import { useServices } from "@/lib/services-store";
 import type { Customer, CustomerStatus, Order } from "@/lib/types";
 import { useUsers } from "@/lib/users-store";
@@ -60,6 +62,10 @@ export default function CustomerDetailPage() {
   const { statusOptions, addStatus, updateStatus, removeStatus } = useCustomerStatusConfig();
   const { customers, getById, ready, updateCustomer, deleteCustomer, fieldDefs } = useCustomers();
   const { users } = useUsers();
+  const { user: apiUser } = useSession();
+  const canUpdateCustomer = allowMutation(apiUser, PERMISSION.customerUpdate);
+  const canDeleteCustomer = allowMutation(apiUser, PERMISSION.customerDelete);
+  const canCreateOrder = allowMutation(apiUser, PERMISSION.orderCreate);
   const { orders } = useOrders();
   const { services } = useServices();
   const mockCustomer = getById(id);
@@ -241,11 +247,15 @@ export default function CustomerDetailPage() {
     <>
       <PageHeader breadcrumbs={[{ title: t("common.customer"), href: "/customers" }, { title: customer.name }]}>
         <Space wrap>
-          <Button onClick={() => setEditOpen(true)}>{t("common.edit")}</Button>
-          <Button type="primary" onClick={() => router.push(`/orders/new?customerId=${customer.id}`)}>
-            {t("order.newCta")}
-          </Button>
-          {customer.status !== "archived" && (
+          {canUpdateCustomer ? (
+            <Button onClick={() => setEditOpen(true)}>{t("common.edit")}</Button>
+          ) : null}
+          {canCreateOrder ? (
+            <Button type="primary" onClick={() => router.push(`/orders/new?customerId=${customer.id}`)}>
+              {t("order.newCta")}
+            </Button>
+          ) : null}
+          {canUpdateCustomer && customer.status !== "archived" && (
             <Popconfirm
               title={t("customer.archiveTitle")}
               description={t("customer.archiveBody")}
@@ -257,6 +267,7 @@ export default function CustomerDetailPage() {
               <Button danger>{t("customer.archiveOk")}</Button>
             </Popconfirm>
           )}
+          {canDeleteCustomer ? (
           <Popconfirm
             title={t("customer.deleteTitle")}
             okText={t("common.delete")}
@@ -277,6 +288,7 @@ export default function CustomerDetailPage() {
           >
             <Button danger>{t("common.delete")}</Button>
           </Popconfirm>
+          ) : null}
         </Space>
       </PageHeader>
       <div style={{ padding: 16 }}>
@@ -287,9 +299,10 @@ export default function CustomerDetailPage() {
           <StatusSelect
             module="customer"
             value={customer.status}
+            disabled={!canUpdateCustomer}
             options={statusOptions}
             onChange={(v) => changeStatus(v)}
-            manage={{
+            manage={canUpdateCustomer ? {
               takenColors: statusOptions.map((s) => s.color),
               onColorChange: (key, hex) => updateStatus(key, { color: hex }),
               onAdd: (label) => addStatus(label),
@@ -303,7 +316,7 @@ export default function CustomerDetailPage() {
                 }
                 return removeStatus(key);
               },
-            }}
+            } : undefined}
           />
           <Tag>{t("customer.ordersBadge", { count: relatedOrders.length })}</Tag>
           <Tag color={usedServices.length > 0 ? "blue" : "default"}>
@@ -353,7 +366,11 @@ export default function CustomerDetailPage() {
                   dateFilterField="createdAt"
                   enableLocalSearch
                   emptyDescription={t("customer.noOrders")}
-                  emptyAction={{ label: t("common.createOrder"), href: `/orders/new?customerId=${customer.id}` }}
+                  emptyAction={
+                    canCreateOrder
+                      ? { label: t("common.createOrder"), href: `/orders/new?customerId=${customer.id}` }
+                      : undefined
+                  }
                 />
               ),
             },
@@ -368,7 +385,11 @@ export default function CustomerDetailPage() {
                   dateFilterField="lastOrderAt"
                   enableLocalSearch
                   emptyDescription={t("customer.noUsedServices")}
-                  emptyAction={{ label: t("customer.editTitle"), onClick: () => setEditOpen(true) }}
+                  emptyAction={
+                    canUpdateCustomer
+                      ? { label: t("customer.editTitle"), onClick: () => setEditOpen(true) }
+                      : undefined
+                  }
                   columns={usedServiceColumns}
                 />
               ),

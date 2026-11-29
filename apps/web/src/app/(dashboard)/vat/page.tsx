@@ -26,6 +26,7 @@ import { apiErrorMessage } from "@/lib/http/message";
 import { vatApi } from "@/modules/vat/api";
 import { useApiHydrate, useRemoteList } from "@/components/api-hydrator";
 import { canLoadScope, isListSliceSettled } from "@/lib/route-data-scopes";
+import { allowMutation, PERMISSION } from "@/lib/rbac";
 import { useSession } from "@/lib/session/session-provider";
 
 function compareText(a: string, b: string) {
@@ -44,6 +45,9 @@ export default function VatPage() {
   const vatRemote = useRemoteList("vat");
   const { listMeta } = useApiHydrate();
   const { user: apiUser } = useSession();
+  const canCreateVat = allowMutation(apiUser, PERMISSION.vatCreate);
+  const canIssueVat = allowMutation(apiUser, PERMISSION.vatIssue);
+  const canCancelVat = allowMutation(apiUser, PERMISSION.vatCancel);
   const vatStatsReady = isListSliceSettled(listMeta.vat, canLoadScope("vat", apiUser?.permissions));
   const [query, setQuery] = useState("");
   const [dateRange, setDateRange] = useState<DateRangeValue>(null);
@@ -231,7 +235,7 @@ export default function VatPage() {
           setDateRange(v);
           clearSelection();
         }}
-        primaryAction={{ label: t("vat.newCta"), href: "/vat/new" }}
+        primaryAction={canCreateVat ? { label: t("vat.newCta"), href: "/vat/new" } : undefined}
       />
       <div style={{ padding: "16px 16px 0" }}>
         <Row gutter={[16, 16]}>
@@ -288,43 +292,51 @@ export default function VatPage() {
         emptyAction={
           query.trim() && invoices.length > 0
             ? undefined
-            : { label: t("common.createVat"), href: "/vat/new" }
+            : canCreateVat
+              ? { label: t("common.createVat"), href: "/vat/new" }
+              : undefined
         }
         bulkToolbar={
           <BulkActionBar count={selectedCount}>
             <Button size="small" onClick={bulkExport}>
               {t("common.exportExcel")}
             </Button>
-            <Popconfirm
-              title={t("vat.issueN", { count: draftSelectedCount || selectedCount })}
-              description={t("vat.issueBody")}
-              okText={t("status.vat.issued")}
-              cancelText={t("common.close")}
-              onConfirm={bulkIssueDrafts}
-            >
-              <Button size="small">{t("vat.issueDraftOnly")}</Button>
-            </Popconfirm>
-            <Popconfirm
-              title={t("vat.cancelN", { count: draftSelectedCount || selectedCount })}
-              description={t("vat.cancelBody")}
-              okText={t("vat.cancelOk")}
-              cancelText={t("common.close")}
-              onConfirm={bulkCancelDrafts}
-            >
-              <Button size="small">{t("vat.cancelDraftOnly")}</Button>
-            </Popconfirm>
-            <Popconfirm
-              title={t("vat.deleteN", { count: selectedCount })}
-              description={t("vat.deleteBody")}
-              okText={t("common.delete")}
-              cancelText={t("common.cancel")}
-              okButtonProps={{ danger: true }}
-              onConfirm={bulkDelete}
-            >
-              <Button size="small" danger>
-                {t("common.delete")}
-              </Button>
-            </Popconfirm>
+            {canIssueVat ? (
+              <Popconfirm
+                title={t("vat.issueN", { count: draftSelectedCount || selectedCount })}
+                description={t("vat.issueBody")}
+                okText={t("status.vat.issued")}
+                cancelText={t("common.close")}
+                onConfirm={bulkIssueDrafts}
+              >
+                <Button size="small">{t("vat.issueDraftOnly")}</Button>
+              </Popconfirm>
+            ) : null}
+            {canCancelVat ? (
+              <Popconfirm
+                title={t("vat.cancelN", { count: draftSelectedCount || selectedCount })}
+                description={t("vat.cancelBody")}
+                okText={t("vat.cancelOk")}
+                cancelText={t("common.close")}
+                onConfirm={bulkCancelDrafts}
+              >
+                <Button size="small">{t("vat.cancelDraftOnly")}</Button>
+              </Popconfirm>
+            ) : null}
+            {canCancelVat ? (
+              <Popconfirm
+                title={t("vat.deleteN", { count: selectedCount })}
+                description={t("vat.deleteBody")}
+                okText={t("common.delete")}
+                cancelText={t("common.cancel")}
+                okButtonProps={{ danger: true }}
+                onConfirm={bulkDelete}
+              >
+                <Button size="small" danger>
+                  {t("common.delete")}
+                </Button>
+              </Popconfirm>
+            ) : null}
           </BulkActionBar>
         }
       />
