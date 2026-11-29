@@ -3,7 +3,7 @@
 import { App, AutoComplete, Button, Drawer, Form, Input, InputNumber } from "antd";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { confirmDiscardIfDirty } from "@/lib/confirm-discard";
-import { useExpenses } from "@/lib/expenses-store";
+import { expenseProjectLabel, useExpenses } from "@/lib/expenses-store";
 import { vndInputProps } from "@/lib/format-vnd";
 import { apiErrorMessage } from "@/lib/http/message";
 import { useOrders } from "@/lib/orders-store";
@@ -62,10 +62,17 @@ export function PaymentRequestDrawer({
       seen.add(v.toLowerCase());
       options.push({ value: v });
     };
-    // Keep project suggestions aligned with visible order scope on the current account.
+    // Prefer visible orders (scope-aligned). Fallback to current expenses when orders
+    // are not hydrated yet on this route, so the dropdown is still usable.
     for (const o of orders) push(orderProjectLabel(o));
+    if (options.length === 0) {
+      for (const e of expenses) {
+        const label = expenseProjectLabel(e);
+        if (label !== "—") push(label);
+      }
+    }
     return options;
-  }, [orders]);
+  }, [orders, expenses]);
 
   const close = () => {
     form.resetFields();
