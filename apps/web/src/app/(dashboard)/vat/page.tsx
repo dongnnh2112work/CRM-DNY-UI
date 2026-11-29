@@ -40,7 +40,7 @@ function todayIso() {
 export default function VatPage() {
   const t = useT();
   const { message } = App.useApp();
-  const { invoices, updateInvoice, deleteInvoices } = useVat();
+  const { invoices, updateInvoice } = useVat();
   const { orders } = useOrders();
   const vatRemote = useRemoteList("vat");
   const { listMeta } = useApiHydrate();
@@ -152,12 +152,6 @@ export default function VatPage() {
     } catch (err) {
       message.error(apiErrorMessage(err, t("vat.noDrafts")));
     }
-  };
-
-  const bulkDelete = () => {
-    deleteInvoices(selectedRowKeys.map(String));
-    message.success(t("vat.deletedN", { count: selectedCount }));
-    clearSelection();
   };
 
   const draftSelectedCount = selectedInvoices().filter((v) => v.status === "draft").length;
@@ -321,20 +315,6 @@ export default function VatPage() {
                 onConfirm={bulkCancelDrafts}
               >
                 <Button size="small">{t("vat.cancelDraftOnly")}</Button>
-              </Popconfirm>
-            ) : null}
-            {canCancelVat ? (
-              <Popconfirm
-                title={t("vat.deleteN", { count: selectedCount })}
-                description={t("vat.deleteBody")}
-                okText={t("common.delete")}
-                cancelText={t("common.cancel")}
-                okButtonProps={{ danger: true }}
-                onConfirm={bulkDelete}
-              >
-                <Button size="small" danger>
-                  {t("common.delete")}
-                </Button>
               </Popconfirm>
             ) : null}
           </BulkActionBar>

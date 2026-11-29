@@ -1,4 +1,4 @@
-import type { AppUser, BuiltInUserRole, Order, OrderStage } from "./types";
+import type { Order, OrderStage } from "./types";
 import { tt } from "@/lib/i18n";
 
 /**
@@ -11,22 +11,9 @@ export const STAGE_TRANSITION_REQUIRES_APPROVAL = false;
 /** Stages that still require approval even if STAGE_TRANSITION_REQUIRES_APPROVAL is false */
 export const ALWAYS_GATED_STAGES: OrderStage[] = [];
 
-const OVERRIDE_ROLES: BuiltInUserRole[] = ["super_admin", "admin"];
-
 export function requiresApprovalForTransition(_from: OrderStage, to: OrderStage): boolean {
   if (STAGE_TRANSITION_REQUIRES_APPROVAL) return true;
   return ALWAYS_GATED_STAGES.includes(to);
-}
-
-export function canRequestTransition(order: Order, actorId: string): boolean {
-  if (order.approvalStatus === "pending_review") return false;
-  return actorId === order.submitterId || actorId === order.assignedUserId;
-}
-
-export function canApprove(order: Order, actor: Pick<AppUser, "id" | "role">): boolean {
-  if (order.approvalStatus !== "pending_review") return false;
-  if (actor.id === order.reviewerId) return true;
-  return (OVERRIDE_ROLES as string[]).includes(actor.role);
 }
 
 export function isTransitionAllowed(order: Order, toStage: OrderStage): boolean {

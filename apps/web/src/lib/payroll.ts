@@ -9,11 +9,13 @@ import { allocatePaymentShare, siblingOrders } from "@/lib/order-group";
 import type { Order, OrderExpense, PaymentRecord, RolePagePermissions } from "@/lib/types";
 
 /**
- * `commission.view` = bảng lương cả công ty.
- * Không có mã đó: phiếu của chính mình khi ma trận còn `payroll.view`
- * (không có capability "xem lương của tôi" trong catalog).
- * Phiên BE không dùng `matrix.payroll.edit` để nới thành cả công ty.
- * Mock (không truyền `apiPermissions`) vẫn dùng `payroll.edit` cho phạm vi cả công ty.
+ * Live (`apiPermissions` được truyền, kể cả mảng rỗng):
+ * - `all` = `commission.view` và `order.view` (bảng cả công ty).
+ * - `self` = `order.view` (phiếu của mình). Không có mã "lương của tôi" riêng.
+ * - còn lại `none`. `commission.view` không kèm `order.view` không mở bảng công ty.
+ * Ma trận không tham gia khi đã có phiên BE.
+ *
+ * Mock (`apiPermissions` undefined): `payroll.edit` → all, `payroll.view === false` → none, còn lại self.
  */
 export type PayrollScope = "all" | "self" | "none";
 
@@ -23,9 +25,14 @@ export function getPayrollScope(
   apiPermissions?: string[] | null,
 ): PayrollScope {
   if (!user) return "none";
-  const live = apiPermissions != null;
-  if (live && apiPermissions.includes("commission.view")) return "all";
-  if (!live && perms?.payroll?.edit) return "all";
+  if (apiPermissions != null) {
+    const orderView = apiPermissions.includes("order.view");
+    const company = apiPermissions.includes("commission.view") && orderView;
+    if (company) return "all";
+    if (orderView) return "self";
+    return "none";
+  }
+  if (perms?.payroll?.edit) return "all";
   if (perms?.payroll?.view === false) return "none";
   return "self";
 }

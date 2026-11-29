@@ -47,7 +47,7 @@ import { ordersApi } from "@/modules/orders/api";
 import { useOrderStatusConfig } from "@/lib/order-status-store";
 import { usePayments } from "@/lib/payments-store";
 import { useExpenses } from "@/lib/expenses-store";
-import { allowMutation, canEditPage, canSeeMenuPage, PERMISSION } from "@/lib/rbac";
+import { allowMutation, canCreateOrderRecord, canEditPage, canSeeMenuPage, hasPermission, PERMISSION } from "@/lib/rbac";
 import { canLoadScope, isListSliceSettled } from "@/lib/route-data-scopes";
 import { useSession } from "@/lib/session/session-provider";
 import { getStatusMeta } from "@/lib/status-config";
@@ -82,10 +82,11 @@ export default function OrdersPage() {
   const cashflowReady =
     isListSliceSettled(listMeta.payments, canLoadScope("payments", apiPerms)) &&
     isListSliceSettled(listMeta.expenses, canLoadScope("expenses", apiPerms));
-  const perms = currentUser ? getEffectivePermissions(currentUser) : null;
+  const perms = currentUser ? getEffectivePermissions(currentUser, { live: Boolean(apiUser) }) : null;
   const canViewStages = canSeeMenuPage({ page: "order_statuses", apiUser, matrix: perms });
   const canEditStages = canEditPage({ page: "order_statuses", apiUser, matrix: perms });
-  const canCreateOrder = allowMutation(apiUser, PERMISSION.orderCreate);
+  const canCreateOrder = canCreateOrderRecord(apiUser);
+  const canViewContract = !apiUser || hasPermission(apiUser, PERMISSION.contractView);
   const canAssignOrder = allowMutation(apiUser, PERMISSION.orderAssign);
   const canChangeStage = allowMutation(apiUser, PERMISSION.orderChangeStage);
   const [viewMode, setViewMode] = useState<"kanban" | "table">("kanban");
@@ -354,13 +355,17 @@ export default function OrdersPage() {
         />
       ),
     },
-    {
-      title: t("common.contractNo"),
-      dataIndex: "contractNumber",
-      align: "center",
-      sorter: (a, b) => (a.contractNumber ?? 0) - (b.contractNumber ?? 0),
-      render: (v?: number) => (v != null ? v : "—"),
-    },
+    ...(canViewContract
+      ? [
+          {
+            title: t("common.contractNo"),
+            dataIndex: "contractNumber",
+            align: "center" as const,
+            sorter: (a: Order, b: Order) => (a.contractNumber ?? 0) - (b.contractNumber ?? 0),
+            render: (v?: number) => (v != null ? v : "—"),
+          },
+        ]
+      : []),
     {
       title: t("order.issueVat"),
       dataIndex: "needsVat",
@@ -436,7 +441,7 @@ export default function OrdersPage() {
       sorter: (a, b) => compareText(a.assignedUserName, b.assignedUserName),
     },
   ],
-    [t, stageOptions, requestStageChange, cashflowByOrder, cashflowMonth, cashflowReady, services, orders, canChangeStage],
+    [t, stageOptions, requestStageChange, cashflowByOrder, cashflowMonth, cashflowReady, services, orders, canChangeStage, canViewContract],
   );
 
   return (
@@ -468,9 +473,7 @@ export default function OrdersPage() {
           style={{ width: 180 }}
           options={[
             { value: "all", label: t("common.allStaff") },
-            ...staffUsers
-              .filter((u) => u.role === "staff" || u.role === "admin")
-              .map((u) => ({ value: u.id, label: u.name })),
+            ...staffUsers.map((u) => ({ value: u.id, label: u.name })),
           ]}
         />
         <Select

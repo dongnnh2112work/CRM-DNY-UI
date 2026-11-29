@@ -6,6 +6,8 @@ import { PageHeader } from "@/components/shared/page-header";
 import { useAppConfig, type AppLocale } from "@/components/providers/antd-provider";
 import { isDevDebugEnabled, setDevDebugEnabled } from "@/lib/dev-debug";
 import { useAppReminderConfig } from "@/lib/app-config-store";
+import { allowMutation, PERMISSION } from "@/lib/rbac";
+import { useSession } from "@/lib/session/session-provider";
 import { useT } from "@/lib/use-t";
 
 const APP_VERSION = "1.0.0";
@@ -13,6 +15,8 @@ const APP_VERSION = "1.0.0";
 export default function ConfigPage() {
   const { locale, setLocale, theme, setTheme } = useAppConfig();
   const { config, setVatIssueWarnDays } = useAppReminderConfig();
+  const { user: apiUser } = useSession();
+  const canManageConfig = allowMutation(apiUser, PERMISSION.configManage);
   const t = useT();
   const [devDebug, setDevDebug] = useState(false);
 
@@ -56,8 +60,12 @@ export default function ConfigPage() {
                 <InputNumber
                   min={7}
                   max={90}
+                  disabled={!canManageConfig}
                   value={config.vatIssueWarnDays}
-                  onChange={(v) => setVatIssueWarnDays(Number(v ?? 30))}
+                  onChange={(v) => {
+                    if (!canManageConfig) return;
+                    setVatIssueWarnDays(Number(v ?? 30));
+                  }}
                 />
               </div>
             </div>

@@ -111,7 +111,9 @@ export function AppShell({ children }: { children: ReactNode }) {
   const isDark = appTheme === "dark";
 
   const userId = currentUser?.id;
-  const pageMatrix = currentUser ? getEffectivePermissions(currentUser) : null;
+  const pageMatrix = currentUser
+    ? getEffectivePermissions(currentUser, { live: Boolean(apiUser) })
+    : null;
   const payrollScope = getPayrollScope(currentUser, pageMatrix, apiUser?.permissions);
   const mine = userId ? forUser(userId) : [];
   const myNotifs = mine.slice(0, 8);

@@ -35,7 +35,7 @@ import { isInstallmentVisuallyOverdue } from "@/lib/overdue-highlight";
 import { useOrders } from "@/lib/orders-store";
 import { usePayments } from "@/lib/payments-store";
 import { apiErrorMessage } from "@/lib/http/message";
-import { PERMISSION } from "@/lib/rbac";
+import { allowMutation, PERMISSION } from "@/lib/rbac";
 import { useSession } from "@/lib/session/session-provider";
 import { paymentsApi } from "@/modules/payments/api";
 import {
@@ -59,9 +59,10 @@ export default function PaymentDetailPage() {
   const { id } = useParams<{ id: string }>();
   const router = useRouter();
   const { message, modal } = App.useApp();
-  const { can } = useSession();
+  const { can, user: apiUser } = useSession();
   const canVerify = can(PERMISSION.paymentVerify);
   const canVoid = can(PERMISSION.paymentVoid);
+  const canCreatePayment = allowMutation(apiUser, PERMISSION.paymentCreate);
   const {
     getById,
     getByOrderId,
@@ -278,9 +279,11 @@ export default function PaymentDetailPage() {
       <PageHeader breadcrumbs={[{ title: t("payment.breadcrumb"), href: "/payments" }, { title: payment.orderNumber }]}>
         <Space wrap>
           <Button onClick={() => router.push(`/orders/${payment.orderId}`)}>{t("payment.viewOrder")}</Button>
-          <Button type="primary" onClick={openAdd}>
-            {t("payment.addInstallmentCta")}
-          </Button>
+          {canCreatePayment ? (
+            <Button type="primary" onClick={openAdd}>
+              {t("payment.addInstallmentCta")}
+            </Button>
+          ) : null}
         </Space>
       </PageHeader>
       <div style={{ padding: 16 }}>

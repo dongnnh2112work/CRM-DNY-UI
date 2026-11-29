@@ -32,6 +32,10 @@ export const PERMISSION = {
   serviceUpdate: "service.update",
   serviceArchive: "service.archive",
   commissionView: "commission.view",
+  contractView: "contract.view",
+  contractCreate: "contract.create",
+  contractUpdate: "contract.update",
+  collaboratorView: "collaborator.view",
   userManage: "user.manage",
   roleManage: "role.manage",
   permissionManage: "permission.manage",
@@ -48,13 +52,15 @@ export const PERMISSION = {
  * ma trận mock (`DEFAULT_ROLE_PAGE_PERMISSIONS` / `crm.pagePermissions`)
  * không được giấu trang BE đã cấp, cũng không được mở trang BE từ chối.
  *
- * `null` = catalog không có capability "xem trang":
- * - `dashboard` — không có mã `*.view`. Vẫn theo ma trận (mock và live).
+ * `null` = không có một mã "xem trang" duy nhất. Khi có `apiUser`, quy tắc nằm trong
+ * `canSeeMenuPage` (không đọc ma trận):
+ * - `dashboard`, `config` — mọi phiên đang hoạt động. GET /config không cần permission.
+ *   Sửa cấu hình server vẫn là `config.manage` (`PAGE_EDIT_PERMISSION` / PATCH).
+ * - `payroll` — `order.view` (phiếu của mình). Cả công ty là `getPayrollScope`
+ *   (`commission.view` và `order.view`). `commission.view` một mình không mở menu.
+ * - `emails` — `email.template.manage` hoặc `notification.view_own`.
  *
- * `payroll` map `commission.view` (bảng lương cả công ty). Phiếu "lương của tôi"
- * không có mã riêng: thiếu `commission.view` thì vẫn theo ma trận, không bị cấm cứng.
- *
- * `config` map `config.manage` (cùng mã với giai đoạn đơn).
+ * `order_statuses` = `config.manage` (PATCH /config/:key). Không theo tên role.
  */
 export const PAGE_VIEW_PERMISSION: Record<SystemPageKey, string | null> = {
   dashboard: null,
@@ -62,31 +68,25 @@ export const PAGE_VIEW_PERMISSION: Record<SystemPageKey, string | null> = {
   customers: PERMISSION.customerView,
   payments: PERMISSION.paymentView,
   expense_approvals: PERMISSION.expenseView,
-  payroll: PERMISSION.commissionView,
+  payroll: null,
   vat: PERMISSION.vatView,
   services: PERMISSION.serviceView,
-  emails: PERMISSION.emailTemplateManage,
+  emails: null,
   users: PERMISSION.userManage,
-  config: PERMISSION.configManage,
+  config: null,
   order_statuses: PERMISSION.configManage,
 };
 
 /**
- * Trang không có capability "xem" trong catalog.
- * Menu/route của các trang này giữ ma trận cũ kể cả khi đã đăng nhập BE.
- */
-export const MATRIX_ONLY_MENU_PAGES = ["dashboard"] as const satisfies readonly SystemPageKey[];
-
-/**
  * Capability thay cho cột Sửa của ma trận khi có phiên BE.
- * Trang không có dòng ở đây vẫn theo `matrix.edit` (kể cả live).
+ * Trang không có dòng ở đây: live không dùng ma trận (không có nút sửa theo BE).
+ * Mock (không `apiUser`) vẫn theo `matrix.edit`.
  */
 export const PAGE_EDIT_PERMISSION: Partial<Record<SystemPageKey, string>> = {
   orders: PERMISSION.orderUpdate,
   customers: PERMISSION.customerUpdate,
   payments: PERMISSION.paymentCreate,
   expense_approvals: PERMISSION.expenseApprove,
-  payroll: PERMISSION.commissionView,
   vat: PERMISSION.vatCreate,
   services: PERMISSION.serviceUpdate,
   emails: PERMISSION.emailTemplateManage,
@@ -99,31 +99,39 @@ export function hasPermission(user: AuthUser | null | undefined, code: string) {
   return Boolean(user?.permissions?.includes(code));
 }
 
+function seesLivePage(user: AuthUser, page: SystemPageKey): boolean {
+  if (page === "dashboard" || page === "config") return true;
+  if (page === "payroll") return hasPermission(user, PERMISSION.orderView);
+  if (page === "emails") {
+    return (
+      hasPermission(user, PERMISSION.emailTemplateManage) ||
+      hasPermission(user, PERMISSION.notificationViewOwn)
+    );
+  }
+  const cap = PAGE_VIEW_PERMISSION[page];
+  if (!cap) return true;
+  return hasPermission(user, cap);
+}
+
 /**
  * Menu + route guard.
- * Live session + page đã map capability → chỉ BE.
+ * Có `apiUser` → chỉ permission BE (kể cả role không có dòng ma trận).
  * Không có `apiUser` (mock) → ma trận: `view === false` thì ẩn, còn lại hiện.
- * Payroll: có `commission.view` thì hiện bất chấp ma trận; không có thì ma trận
- * quyết định phiếu lương cá nhân.
  */
 export function canSeeMenuPage(args: {
   page: SystemPageKey;
   apiUser: AuthUser | null | undefined;
   matrix?: RolePagePermissions | null;
 }): boolean {
-  const cap = PAGE_VIEW_PERMISSION[args.page];
-  if (args.apiUser && cap) {
-    if (hasPermission(args.apiUser, cap)) return true;
-    if (args.page !== "payroll") return false;
-  }
+  if (args.apiUser) return seesLivePage(args.apiUser, args.page);
   if (args.matrix?.[args.page]?.view === false) return false;
   return true;
 }
 
 /**
  * Nút sửa / cấu hình trang.
- * Live + có mã trong `PAGE_EDIT_PERMISSION` → chỉ BE (ma trận không chặn, không mở).
- * Mock, hoặc trang không có mã sửa → `matrix.edit`.
+ * Live → chỉ mã trong `PAGE_EDIT_PERMISSION` (ma trận không chặn, không mở).
+ * Mock → `matrix.edit`.
  */
 export function canEditPage(args: {
   page: SystemPageKey;
@@ -132,7 +140,7 @@ export function canEditPage(args: {
 }): boolean {
   if (args.apiUser) {
     const cap = PAGE_EDIT_PERMISSION[args.page];
-    if (cap) return hasPermission(args.apiUser, cap);
+    return cap ? hasPermission(args.apiUser, cap) : false;
   }
   return Boolean(args.matrix?.[args.page]?.edit);
 }
@@ -144,6 +152,22 @@ export function canEditPage(args: {
 export function allowMutation(apiUser: AuthUser | null | undefined, permission: string): boolean {
   if (!apiUser) return true;
   return hasPermission(apiUser, permission);
+}
+
+/** Live: every code is required. Mock (no session): keep the control visible. */
+export function allowAll(
+  apiUser: AuthUser | null | undefined,
+  permissions: readonly string[],
+): boolean {
+  if (!apiUser) return true;
+  return permissions.every((code) => hasPermission(apiUser, code));
+}
+
+/**
+ * Creating an order also POSTs a contract first, so both capabilities are required.
+ */
+export function canCreateOrderRecord(apiUser: AuthUser | null | undefined): boolean {
+  return allowAll(apiUser, [PERMISSION.orderCreate, PERMISSION.contractCreate]);
 }
 
 export type ExpenseReviewBlock = "ok" | "no_permission";

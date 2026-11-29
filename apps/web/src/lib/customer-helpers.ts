@@ -1,4 +1,3 @@
-import { MOCK_USERS } from "@/lib/mock-users";
 import type { FieldDefinition, Order, Service } from "@/lib/types";
 
 export type CustomerUsedService = {
@@ -10,10 +9,6 @@ export type CustomerUsedService = {
   fromOrders: boolean;
   fromRecord: boolean;
 };
-
-export const CUSTOMER_OWNER_OPTIONS = MOCK_USERS.filter(
-  (u) => u.role === "staff" || u.role === "admin",
-).map((u) => ({ value: u.name, label: u.name }));
 
 /** `Customer.owner` stores user id from API — resolve to display name for tables/export. */
 export function customerOwnerLabel(

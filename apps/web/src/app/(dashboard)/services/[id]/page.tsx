@@ -10,7 +10,7 @@ import { PageLoading } from "@/components/shared/page-loading";
 import { ReadMoreText } from "@/components/shared/read-more-text";
 import { ServiceForm } from "@/components/services/service-form";
 import { ds } from "@/lib/design-tokens";
-import { allowMutation, PERMISSION } from "@/lib/rbac";
+import { allowMutation, canCreateOrderRecord, PERMISSION } from "@/lib/rbac";
 import { useSession } from "@/lib/session/session-provider";
 import { getServiceFormExtraFields } from "@/lib/service-fields";
 import { useServices } from "@/lib/services-store";
@@ -24,6 +24,7 @@ export default function ServiceDetailPage() {
   const { user: apiUser } = useSession();
   const canEditService = allowMutation(apiUser, PERMISSION.serviceUpdate);
   const canArchiveService = allowMutation(apiUser, PERMISSION.serviceArchive);
+  const canCreateOrder = canCreateOrderRecord(apiUser);
   const { getById, ready, updateService, setServiceStatus, deleteService, fieldDefs } = useServices();
   const service = getById(id);
   const [editOpen, setEditOpen] = useState(false);
@@ -127,8 +128,15 @@ export default function ServiceDetailPage() {
               label: t("service.notes"),
               children: (
                 <Typography.Paragraph type="secondary">
-                  {t("service.notesPlaceholder")}{" "}
-                  <Link href="/orders/new">{t("order.breadcrumbNew")}</Link>.
+                  {t("service.notesPlaceholder")}
+                  {canCreateOrder ? (
+                    <>
+                      {" "}
+                      <Link href="/orders/new">{t("order.breadcrumbNew")}</Link>.
+                    </>
+                  ) : (
+                    "."
+                  )}
                 </Typography.Paragraph>
               ),
             },

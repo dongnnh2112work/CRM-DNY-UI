@@ -36,7 +36,7 @@ import { identityAdminApi } from "@/modules/identity-admin/api";
 import {
   mapIdentityUserToUi,
   roleCodesEqual,
-  uiRoleToApiCodes,
+  roleCodesForSave,
   uiStatusToApi,
   unwrapIdentityEntity,
 } from "@/modules/identity-admin/map-to-ui";
@@ -287,16 +287,17 @@ export default function UsersPage() {
                   phone: values.phone,
                   status: uiStatusToApi(values.status),
                 });
-                const nextRoleCodes = values.role
-                  ? uiRoleToApiCodes(values.role)
-                  : (editUser.roleCodes ?? uiRoleToApiCodes(editUser.role));
-                const prevRoleCodes = editUser.roleCodes ?? uiRoleToApiCodes(editUser.role);
-                if (!roleCodesEqual(prevRoleCodes, nextRoleCodes)) {
-                  await identityAdminApi.setUserRoles(editUser.id, nextRoleCodes);
+                const roles = roleCodesForSave({
+                  previous: editUser.roleCodes,
+                  selected: values.roleCodes,
+                  fallbackUiRole: editUser.role,
+                });
+                if (roles.changed) {
+                  await identityAdminApi.setUserRoles(editUser.id, roles.codes);
                   const rawDetail = await identityAdminApi.getUser(editUser.id);
                   const detail = unwrapIdentityEntity<IdentityUser>(rawDetail) ?? rawDetail;
                   const confirmed = detail.roleCodes ?? [];
-                  if (!roleCodesEqual(confirmed, nextRoleCodes)) {
+                  if (!roleCodesEqual(confirmed, roles.codes)) {
                     message.error(t("user.roleNotPersisted"));
                     return;
                   }
@@ -305,11 +306,11 @@ export default function UsersPage() {
                 }
                 const mapped = mapIdentityUserToUi({
                   ...updated,
-                  roleCodes: nextRoleCodes,
+                  roleCodes: roles.codes,
                 });
                 updateUser(editUser.id, {
                   ...mapped,
-                  roleCodes: nextRoleCodes,
+                  roleCodes: roles.codes,
                   email: values.email,
                   dateOfBirth: values.dateOfBirth,
                   address: values.address,
@@ -317,18 +318,20 @@ export default function UsersPage() {
                 });
                 message.success(t("user.updated"));
               } else {
+                const roles = roleCodesForSave({
+                  selected: values.roleCodes,
+                  fallbackUiRole: "staff",
+                });
                 const created = await identityAdminApi.createUser({
                   email: values.email,
                   displayName: values.name,
                   phone: values.phone,
                   status: "ACTIVE",
-                  roleCodes: uiRoleToApiCodes(values.role ?? "staff"),
+                  roleCodes: roles.codes,
                 });
                 const mapped = mapIdentityUserToUi({
                   ...created,
-                  roleCodes: created.roleCodes?.length
-                    ? created.roleCodes
-                    : uiRoleToApiCodes(values.role ?? "staff"),
+                  roleCodes: created.roleCodes?.length ? created.roleCodes : roles.codes,
                 });
                 createUser({
                   ...mapped,

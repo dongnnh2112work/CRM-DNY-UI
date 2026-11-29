@@ -51,8 +51,8 @@ export const SCOPE_PERMISSION: Partial<Record<RefreshScope, string>> = {
   services: PERMISSION.serviceView,
   users: PERMISSION.userManage,
   notifications: PERMISSION.notificationViewOwn,
-  /** Contracts / CTV names on order rows — gated by order.view */
-  contracts: PERMISSION.orderView,
+  /** GET /contracts/:id — contract number is not on the order DTO. */
+  contracts: PERMISSION.contractView,
 };
 
 /**

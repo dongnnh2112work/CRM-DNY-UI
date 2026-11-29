@@ -27,6 +27,8 @@ export type UserStatus = "active" | "inactive";
 export interface RoleDefinition {
   key: string;
   label: string;
+  /** Backend role code when this row came from GET /roles. Save uses this, not the UI key. */
+  code?: string;
   /** System roles cannot be deleted */
   builtin: boolean;
 }
@@ -53,11 +55,11 @@ export interface AppUser {
 }
 
 export const BUILT_IN_ROLES: RoleDefinition[] = [
-  { key: "super_admin", label: "Siêu quản trị", builtin: true },
-  { key: "admin", label: "Quản trị", builtin: true },
-  { key: "staff", label: "Nhân viên", builtin: true },
-  { key: "accountant", label: "Kế toán", builtin: true },
-  { key: "ctv_role", label: "CTV", builtin: true },
+  { key: "super_admin", code: "SUPER_ADMIN", label: "Siêu quản trị", builtin: true },
+  { key: "admin", code: "ADMIN", label: "Quản trị", builtin: true },
+  { key: "staff", code: "SALES", label: "Nhân viên", builtin: true },
+  { key: "accountant", code: "ACCOUNTING", label: "Kế toán", builtin: true },
+  { key: "ctv_role", code: "COLLABORATOR", label: "CTV", builtin: true },
 ];
 
 /** @deprecated Prefer RoleDefinition list from users-store; kept for built-in lookups */
@@ -119,7 +121,7 @@ export const DEFAULT_ROLE_PAGE_PERMISSIONS: Record<string, RolePagePermissions> 
   super_admin: fullPagePermissions(),
   admin: {
     ...fullPagePermissions(),
-    /** Chỉ super_admin được sửa nhãn/màu trạng thái đơn */
+    /** Mock only: admin cannot edit stage labels. Live sessions use config.manage. */
     order_statuses: { view: false, edit: false },
   },
   staff: access({

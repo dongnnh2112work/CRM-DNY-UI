@@ -21,6 +21,7 @@ import { useApiHydrate, useRemoteList } from "@/components/api-hydrator";
 import { PageLoading } from "@/components/shared/page-loading";
 import { canLoadScope, isListSliceSettled } from "@/lib/route-data-scopes";
 import { isPaymentListOverdue } from "@/lib/overdue-highlight";
+import { canCreateOrderRecord } from "@/lib/rbac";
 import { useSession } from "@/lib/session/session-provider";
 
 function compareText(a: string, b: string) {
@@ -33,6 +34,7 @@ export default function PaymentsPage() {
   const paymentsRemote = useRemoteList("payments");
   const { listMeta } = useApiHydrate();
   const { user } = useSession();
+  const canCreateOrder = canCreateOrderRecord(user);
   const moneyReady =
     isListSliceSettled(listMeta.orders, canLoadScope("orders", user?.permissions)) &&
     isListSliceSettled(listMeta.payments, canLoadScope("payments", user?.permissions));
@@ -223,7 +225,9 @@ export default function PaymentsPage() {
         emptyAction={
           hasActiveFilters && payments.length > 0
             ? undefined
-            : { label: t("common.createOrder"), href: "/orders/new" }
+            : canCreateOrder
+              ? { label: t("common.createOrder"), href: "/orders/new" }
+              : undefined
         }
         bulkToolbar={
           <BulkActionBar

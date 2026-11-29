@@ -41,7 +41,7 @@ import { formatDisplayDate } from "@/lib/format-date";
 import { formatVndDisplay } from "@/lib/format-vnd";
 import { apiErrorMessage } from "@/lib/http/message";
 import { useOrders } from "@/lib/orders-store";
-import { allowMutation, PERMISSION } from "@/lib/rbac";
+import { allowMutation, canCreateOrderRecord, PERMISSION } from "@/lib/rbac";
 import { useSession } from "@/lib/session/session-provider";
 import { useServices } from "@/lib/services-store";
 import type { Customer, CustomerStatus, Order } from "@/lib/types";
@@ -65,7 +65,7 @@ export default function CustomerDetailPage() {
   const { user: apiUser } = useSession();
   const canUpdateCustomer = allowMutation(apiUser, PERMISSION.customerUpdate);
   const canDeleteCustomer = allowMutation(apiUser, PERMISSION.customerDelete);
-  const canCreateOrder = allowMutation(apiUser, PERMISSION.orderCreate);
+  const canCreateOrder = canCreateOrderRecord(apiUser);
   const { orders } = useOrders();
   const { services } = useServices();
   const mockCustomer = getById(id);

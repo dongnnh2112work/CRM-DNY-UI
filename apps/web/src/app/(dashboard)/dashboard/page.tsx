@@ -102,7 +102,9 @@ export default function DashboardPage() {
   const { listMeta } = useApiHydrate();
   const { stageOptions } = useOrderStatusConfig();
 
-  const pageMatrix = currentUser ? getEffectivePermissions(currentUser) : null;
+  const pageMatrix = currentUser
+    ? getEffectivePermissions(currentUser, { live: Boolean(apiUser) })
+    : null;
   const seeOrders = canSeeMenuPage({ page: "orders", apiUser, matrix: pageMatrix });
   const seeCustomers = canSeeMenuPage({ page: "customers", apiUser, matrix: pageMatrix });
   const seePayments = canSeeMenuPage({ page: "payments", apiUser, matrix: pageMatrix });
@@ -126,11 +128,7 @@ export default function DashboardPage() {
   );
   const thisMonthKey = currentYearMonth();
   const revenueThisMonth = revenueByMonth.find((item) => item.month === thisMonthKey)?.value ?? 0;
-  const payrollScope = getPayrollScope(
-    currentUser,
-    currentUser ? getEffectivePermissions(currentUser) : null,
-    apiUser?.permissions,
-  );
+  const payrollScope = getPayrollScope(currentUser, pageMatrix, apiUser?.permissions);
   const apiPerms = apiUser?.permissions;
   const payrollReady =
     payrollScope !== "none" &&

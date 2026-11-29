@@ -8,6 +8,7 @@ import { unwrapIdentityEntity } from "@/modules/identity-admin/map-to-ui";
 import type { IdentityUser } from "@/modules/identity-admin/api";
 import { ordersApi } from "@/modules/orders/api";
 import { servicesApi } from "@/modules/services/api";
+import { usersDirectoryApi } from "@/modules/users/directory";
 
 type NameCache = Map<string, string>;
 
@@ -173,14 +174,11 @@ export async function resolveEntityLookups(
     }
   }
 
-  // Order/list UIs need assignee labels; try GET /users/:id when user.manage or order.view.
-  // 403 → markMiss (UI keeps fallback, no retry storm).
-  if (
-    permissions?.includes(PERMISSION.userManage) ||
-    permissions?.includes(PERMISSION.orderView)
-  ) {
-    for (const id of new Set(req.userIds ?? [])) {
-      if (!id || userNames.has(id)) continue;
+  // GET /users/:id is user.manage. Everyone else with order.view uses GET /users/directory
+  // (id, displayName, email — no admin payload). Ids outside that page stay unresolved.
+  const userIds = [...new Set(req.userIds ?? [])].filter((id) => id && !userNames.has(id));
+  if (userIds.length && permissions?.includes(PERMISSION.userManage)) {
+    for (const id of userIds) {
       enqueue(`user:${id}`, async () => {
         try {
           const raw = await identityAdminApi.getUser(id);
@@ -193,6 +191,20 @@ export async function resolveEntityLookups(
         }
       });
     }
+  } else if (userIds.length && permissions?.includes(PERMISSION.orderView)) {
+    enqueue("users:directory", async () => {
+      try {
+        const rows = await usersDirectoryApi.search("");
+        const byId = new Map(rows.map((row) => [row.id, row.displayName || row.email]));
+        for (const id of userIds) {
+          const name = byId.get(id);
+          if (name) userNames.set(id, name);
+          else markMiss(userNames, id);
+        }
+      } catch {
+        for (const id of userIds) markMiss(userNames, id);
+      }
+    });
   }
 
   if (canLoadScope("contracts", permissions)) {
@@ -212,7 +224,7 @@ export async function resolveEntityLookups(
     }
   }
 
-  if (canLoadScope("orders", permissions)) {
+  if (permissions?.includes(PERMISSION.collaboratorView)) {
     for (const id of new Set(req.ctvIds ?? [])) {
       if (!id || ctvNames.has(id)) continue;
       enqueue(`ctv:${id}`, async () => {
@@ -227,7 +239,9 @@ export async function resolveEntityLookups(
         }
       });
     }
+  }
 
+  if (canLoadScope("orders", permissions)) {
     for (const id of new Set(req.orderIds ?? [])) {
       if (!id || orderNumbers.has(id)) continue;
       enqueue(`order:${id}`, async () => {
