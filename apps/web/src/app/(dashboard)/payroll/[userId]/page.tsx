@@ -9,7 +9,6 @@ import { DataTable } from "@/components/shared/data-table";
 import { EmptyState } from "@/components/shared/empty-state";
 import { PageHeader } from "@/components/shared/page-header";
 import { PageLoading } from "@/components/shared/page-loading";
-import { ds } from "@/lib/design-tokens";
 import { lookupUserName, rememberUserName, resolveEntityLookups } from "@/lib/entity-lookups";
 import { useExpenses } from "@/lib/expenses-store";
 import { formatVndDisplay } from "@/lib/format-vnd";
@@ -34,11 +33,8 @@ function isYearMonth(v: string | null): v is string {
 }
 
 function MoneyCell({ value }: { value: number }) {
-  return (
-    <span style={value < 0 ? { color: ds.danger, fontWeight: 600 } : undefined}>
-      {formatVndDisplay(value)}
-    </span>
-  );
+  const text = formatVndDisplay(value);
+  return value < 0 ? <Typography.Text type="danger">{text}</Typography.Text> : <span>{text}</span>;
 }
 
 export default function PayrollStaffPage() {

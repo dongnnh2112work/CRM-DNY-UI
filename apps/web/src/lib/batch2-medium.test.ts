@@ -9,8 +9,10 @@ import {
 } from "@/lib/order-group";
 import { orderAssigneeOptions } from "@/lib/assignee-options";
 import { columnPrefsKey } from "@/lib/column-visibility";
+import { formatVndDisplay } from "@/lib/format-vnd";
 import {
   commissionIssue,
+  commissionPercentForOrderSave,
   duplicatePendingExpense,
   duplicatePhoneCustomer,
   installmentAmountIssue,
@@ -26,7 +28,12 @@ import {
   orderSalary,
   payrollSlipActor,
 } from "@/lib/payroll";
-import { isCancelledOnlyPayment, paymentsForCollection, upcomingCollectionPayments } from "@/lib/payment-visibility";
+import {
+  isCancelledOnlyPayment,
+  mergePaymentOrderIds,
+  paymentsForCollection,
+  upcomingCollectionPayments,
+} from "@/lib/payment-visibility";
 import { canReplaceRoleGroups, missingViewPermissions } from "@/lib/permission-consistency";
 import { expenseReviewBlock } from "@/lib/rbac";
 import { rowsFromXlsx, rowsToXlsxBuffer } from "@/lib/spreadsheet";
@@ -233,6 +240,22 @@ describe("M19 cancelled orders stay off collection lists", () => {
       livePay.id,
     ]);
   });
+
+  it("keeps a payment when a linked order is not loaded, even if every loaded order is cancelled", () => {
+    const partial = {
+      ...deadPay,
+      id: "pay-partial",
+      orderId: cancelled.id,
+      groupedOrderIds: [cancelled.id, "order-outside-scope"],
+    };
+    expect(isCancelledOnlyPayment(partial, [cancelled])).toBe(false);
+    expect(paymentsForCollection([partial, deadPay], [cancelled]).map((row) => row.id)).toEqual(["pay-partial"]);
+    expect(paymentsForCollection([livePay], []).map((row) => row.id)).toEqual([livePay.id]);
+    expect(mergePaymentOrderIds([cancelled.id], [cancelled.id, "order-outside-scope"])).toEqual([
+      cancelled.id,
+      "order-outside-scope",
+    ]);
+  });
 });
 
 describe("CL-M6 payroll display of commission", () => {
@@ -277,6 +300,24 @@ describe("batch 2 validators and shell helpers", () => {
     expect(commissionIssue(0, true)).toBeNull();
     expect(commissionIssue(100, false)).toBeNull();
     expect(commissionIssue(101)).toBe("range");
+  });
+
+  it("commissionIssue: empty, unconfirmed 0, confirmed 0, and a positive percent", () => {
+    expect(commissionIssue(null)).toBe("missing");
+    expect(commissionIssue(undefined)).toBe("missing");
+    expect(commissionIssue(0, false)).toBe("zero_unconfirmed");
+    expect(commissionIssue(0, true)).toBeNull();
+    expect(commissionIssue(12.5, false)).toBeNull();
+    expect(commissionPercentForOrderSave("", false, 10)).toBeNull();
+    expect(commissionPercentForOrderSave(0, false, 10)).toBe(10);
+    expect(commissionPercentForOrderSave(0, true, 10)).toBe(0);
+    expect(commissionPercentForOrderSave(12.5, false, null)).toBe(12.5);
+  });
+
+  it("formatVndDisplay keeps a real minus sign on a negative salary", () => {
+    expect(formatVndDisplay(-1_200_100)).toBe("−1.200.100 ₫");
+    expect(formatVndDisplay(1_200_100)).toBe("1.200.100 ₫");
+    expect(formatVndDisplay(0)).toBe("0 ₫");
   });
 
   it("validates TEST phone and tax, and warns on a duplicate loaded phone", () => {
@@ -362,8 +403,10 @@ describe("M20 payroll slip session actor", () => {
     });
     expect(mayRenderPayrollSlip(actor)).toBe(true);
     expect(actor).toMatchObject({ id: "user-test", name: "TEST Bee" });
-    expect(getPayrollScope(actor, null, [])).toBe("self");
-    expect(getPayrollScope(actor, null, ["commission.view"])).toBe("all");
+    expect(getPayrollScope(actor, null, [])).toBe("none");
+    expect(getPayrollScope(actor, null, ["order.view"])).toBe("self");
+    expect(getPayrollScope(actor, null, ["commission.view"])).toBe("none");
+    expect(getPayrollScope(actor, null, ["commission.view", "order.view"])).toBe("all");
   });
 
   it("keeps the users-store identity when both the store and the session are present", () => {
