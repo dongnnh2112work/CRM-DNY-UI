@@ -19,8 +19,10 @@ export const vndInputProps = {
   parser: (value: string | undefined) => parseVndGrouped(value) as unknown as number,
 };
 
-/** Hiển thị tiền trong bảng / mô tả — VND luôn làm tròn số nguyên. */
+/** Hiển thị tiền trong bảng / mô tả — VND luôn làm tròn số nguyên. Giữ dấu trừ. */
 export function formatVndDisplay(value: number): string {
   const n = Number.isFinite(value) ? Math.round(value) : 0;
-  return `${n.toLocaleString("vi-VN", { maximumFractionDigits: 0 })} ₫`;
+  const negative = n < 0;
+  const body = Math.abs(n).toLocaleString("vi-VN", { maximumFractionDigits: 0 });
+  return `${negative ? "−" : ""}${body} ₫`;
 }

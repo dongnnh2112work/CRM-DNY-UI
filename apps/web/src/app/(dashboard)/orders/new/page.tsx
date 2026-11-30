@@ -14,7 +14,7 @@ import { ds } from "@/lib/design-tokens";
 import { useCustomers } from "@/lib/customers-store";
 import { rememberContractNumber } from "@/lib/entity-lookups";
 import { DISPLAY_DATE_FORMAT, toStorageDate } from "@/lib/format-date";
-import { vndInputProps } from "@/lib/format-vnd";
+import { commissionIssue, commissionPercentOrNull, moneyAmountIssue, signedVndInputProps } from "@/lib/input-validators";
 import { apiErrorMessage } from "@/lib/http/message";
 import { deadlineFromService, nextContractNumber } from "@/lib/order-helpers";
 import { useOrders } from "@/lib/orders-store";
@@ -135,6 +135,11 @@ function NewOrderPageContent() {
           ...(sessionUser ? { submitterId: sessionUser.id } : {}),
           ...(!canAssignPeople && sessionUser ? { assignedUserId: sessionUser.id } : {}),
         }}
+        scrollToFirstError
+        onFinishFailed={({ errorFields }) => {
+          const commissionError = errorFields.find((field) => field.name.includes("commissionPercent"))?.errors[0];
+          if (commissionError) message.error(commissionError);
+        }}
         onFinish={async (values) => {
           setSaving(true);
           let createdContractId: string | undefined;
@@ -166,10 +171,19 @@ function NewOrderPageContent() {
               const service = services.find((s) => s.id === line.serviceId);
               return { line, service, value: Number(line.value) };
             });
-            if (resolved.some((r) => !r.service || !Number.isFinite(r.value))) {
-              message.error(t("order.enterListPrice"));
+            if (resolved.some((r) => !r.service || moneyAmountIssue(r.line.value))) {
+              const negative = resolved.some((r) => moneyAmountIssue(r.line.value) === "negative");
+              message.error(negative ? t("order.valueNegative") : t("order.valuePositive"));
               return;
             }
+            const commissionProblem = commissionIssue(values.commissionPercent);
+            if (commissionProblem) {
+              message.error(
+                commissionProblem === "range" ? t("order.commissionRange") : t("order.commissionInvalid"),
+              );
+              return;
+            }
+            const savedCommission = commissionPercentOrNull(values.commissionPercent) ?? undefined;
 
             if (values.needsVat) {
               if (!ordersCatalogReady) {
@@ -207,10 +221,6 @@ function NewOrderPageContent() {
             try {
               for (let i = 0; i < resolved.length; i++) {
                 const { service, value, line } = resolved[i];
-                const formCommission =
-                  values.commissionPercent != null && values.commissionPercent !== ""
-                    ? Number(values.commissionPercent)
-                    : undefined;
                 const apiOrder = await ordersApi.create(
                   mapUiOrderToCreateApi({
                     orderNumber: numbers[i],
@@ -223,7 +233,7 @@ function NewOrderPageContent() {
                     vatRate,
                     stage: "new",
                     notes: values.notes,
-                    commissionPercent: formCommission,
+                    commissionPercent: savedCommission,
                   }),
                 );
                 const mapped = mapApiOrderToUi(apiOrder, {
@@ -235,7 +245,7 @@ function NewOrderPageContent() {
                 });
                 created.push({
                   ...mapped,
-                  commissionPercent: mapped.commissionPercent ?? formCommission,
+                  commissionPercent: mapped.commissionPercent ?? savedCommission,
                   zaloGroupUrl: values.zaloGroupUrl?.trim() || undefined,
                   deadline: toStorageDate(line.deadline),
                   needsVat: Boolean(values.needsVat),
@@ -350,10 +360,18 @@ function NewOrderPageContent() {
                   <Form.Item
                     name={[field.name, "value"]}
                     label={t("order.listPriceVnd")}
-                    rules={[{ required: true, message: t("order.enterListPrice") }]}
+                    rules={[
+                      {
+                        validator: async (_, value) => {
+                          const issue = moneyAmountIssue(value);
+                          if (!issue) return;
+                          throw new Error(issue === "negative" ? t("order.valueNegative") : t("order.valuePositive"));
+                        },
+                      },
+                    ]}
                     extra={t("order.listPriceExtra")}
                   >
-                    <InputNumber {...vndInputProps} />
+                    <InputNumber {...signedVndInputProps} />
                   </Form.Item>
                   <Form.Item name={[field.name, "deadline"]} label={t("order.deadlineLabel")}>
                     <DatePicker style={{ width: "100%" }} format={DISPLAY_DATE_FORMAT} />
@@ -370,8 +388,17 @@ function NewOrderPageContent() {
           name="commissionPercent"
           label={t("order.commissionPercent")}
           extra={t("order.commissionPercentExtra")}
+          rules={[
+            {
+              validator: async (_, value) => {
+                const issue = commissionIssue(value);
+                if (!issue) return;
+                throw new Error(issue === "range" ? t("order.commissionRange") : t("order.commissionInvalid"));
+              },
+            },
+          ]}
         >
-          <InputNumber min={0} max={100} precision={2} addonAfter="%" style={{ width: "100%" }} />
+          <InputNumber precision={2} addonAfter="%" style={{ width: "100%" }} />
         </Form.Item>
         <Form.Item name="assignedUserId" label={t("common.owner")} rules={[{ required: true }]}>
           <Select

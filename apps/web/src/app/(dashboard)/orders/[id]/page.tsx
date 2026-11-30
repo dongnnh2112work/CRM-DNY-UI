@@ -27,7 +27,7 @@ import {
   resolveEntityLookups,
 } from "@/lib/entity-lookups";
 import { DISPLAY_DATE_FORMAT, formatDisplayDate, toStorageDate } from "@/lib/format-date";
-import { formatVndDisplay, vndInputProps } from "@/lib/format-vnd";
+import { formatVndDisplay } from "@/lib/format-vnd";
 import {
   deadlineFromService,
   getOrderLicenseExpirySummary,
@@ -40,7 +40,8 @@ import {
 } from "@/lib/order-helpers";
 import { ds } from "@/lib/design-tokens";
 import { isOrderDiscussionDeepLink, resolveOrderDetailTab } from "@/lib/order-detail-tab";
-import { allocatePaymentShare, nextSiblingDossierNumber, siblingOrders } from "@/lib/order-group";
+import { allocatePaymentShare, contractMoneyView, nextSiblingDossierNumber, siblingOrders } from "@/lib/order-group";
+import { commissionIssue, commissionPercentOrNull, moneyAmountIssue, signedVndInputProps } from "@/lib/input-validators";
 import { useOrders } from "@/lib/orders-store";
 import { useNotifications } from "@/lib/notifications-store";
 import { apiErrorMessage } from "@/lib/http/message";
@@ -531,6 +532,7 @@ function OrderDetailPage() {
   );
   const siblings = siblingOrders(orders, order);
   const servicePay = allocatePaymentShare(payment, order, siblings);
+  const contractMoney = payment ? contractMoneyView(payment, siblings) : null;
   const activeServices = services.filter((s) => s.status === "active");
   const canAddService =
     order.stage !== "cancelled" &&
@@ -575,6 +577,17 @@ function OrderDetailPage() {
         })
       : { id: order.submitterId, name: order.submitterName ?? "" };
     const value = Number(values.value);
+    const valueIssue = moneyAmountIssue(values.value);
+    if (valueIssue) {
+      message.error(valueIssue === "negative" ? t("order.valueNegative") : t("order.valuePositive"));
+      return;
+    }
+    const commissionProblem = commissionIssue(values.commissionPercent);
+    if (commissionProblem) {
+      message.error(commissionProblem === "range" ? t("order.commissionRange") : t("order.commissionInvalid"));
+      return;
+    }
+    const formCommissionForAdd = commissionPercentOrNull(values.commissionPercent);
     if (!service || !assigned || !submitter || !Number.isFinite(value)) {
       message.error(t("common.requiredMissing"));
       return;
@@ -601,10 +614,7 @@ function OrderDetailPage() {
 
       const orderNumber = nextSiblingDossierNumber(siblings);
       const vatRate = order.needsVat ? 10 : 0;
-      const formCommission =
-        values.commissionPercent != null && values.commissionPercent !== ""
-          ? Number(values.commissionPercent)
-          : order.commissionPercent;
+      const formCommission = formCommissionForAdd ?? undefined;
       const apiOrder = await ordersApi.create(
         mapUiOrderToCreateApi({
           orderNumber,
@@ -700,11 +710,16 @@ function OrderDetailPage() {
             >
               {t("order.payment")}
               {financeReady && servicePay
-                ? t("order.remainingAmount", { amount: formatVndDisplay(servicePay.remaining) })
+                ? t("order.shareRemainingLabel", { amount: formatVndDisplay(servicePay.remaining) })
                 : financeReady
                   ? ""
                   : " …"}
             </Button>
+          ) : null}
+          {financeReady && contractMoney && siblings.length > 1 ? (
+            <Tag>
+              {t("payment.contractRemaining")} {formatVndDisplay(contractMoney.contractRemaining)}
+            </Tag>
           ) : null}
           {canCreateVat && !cancelledOrder ? (
             <Tooltip title={!orderHasContractNumber(order) ? t("order.vatNeedsContract") : undefined}>
@@ -775,7 +790,7 @@ function OrderDetailPage() {
           </Descriptions.Item>
           <Descriptions.Item label={t("order.listPriceVnd")}>{formatVndDisplay(order.value)}</Descriptions.Item>
           <Descriptions.Item label={t("order.commissionPercent")}>
-            {order.commissionPercent != null ? `${order.commissionPercent}%` : "—"}
+            {order.commissionPercent != null ? `${order.commissionPercent}%` : t("payroll.commissionMissing")}
           </Descriptions.Item>
           <Descriptions.Item label={t("common.zaloGroup")}>
             {order.zaloGroupUrl ? (
@@ -884,6 +899,11 @@ function OrderDetailPage() {
         <Form
           form={form}
           layout="vertical"
+          scrollToFirstError
+          onFinishFailed={({ errorFields }) => {
+            const commissionError = errorFields.find((field) => field.name.includes("commissionPercent"))?.errors[0];
+            if (commissionError) message.error(commissionError);
+          }}
           onFinish={async (values) => {
             const customer = resolveCatalogEntity(customers, values.customerId, {
               id: order.customerId,
@@ -923,11 +943,20 @@ function OrderDetailPage() {
             }
 
             const value = Number(values.value);
+            const valueIssue = moneyAmountIssue(values.value);
+            if (valueIssue) {
+              message.error(valueIssue === "negative" ? t("order.valueNegative") : t("order.valuePositive"));
+              return;
+            }
+            const commissionProblem = commissionIssue(values.commissionPercent);
+            if (commissionProblem) {
+              message.error(
+                commissionProblem === "range" ? t("order.commissionRange") : t("order.commissionInvalid"),
+              );
+              return;
+            }
             const vatRate = values.needsVat ? 10 : 0;
-            const formCommission =
-              values.commissionPercent != null && values.commissionPercent !== ""
-                ? Number(values.commissionPercent)
-                : null;
+            const formCommission = commissionPercentOrNull(values.commissionPercent);
             const deadline = toStorageDate(values.deadline) ?? null;
             const zaloGroupUrl =
               typeof values.zaloGroupUrl === "string" ? values.zaloGroupUrl.trim() || null : null;
@@ -1064,15 +1093,36 @@ function OrderDetailPage() {
               )}
             />
           </Form.Item>
-          <Form.Item name="value" label={t("common.listPrice")} rules={[{ required: true }]}>
-            <InputNumber {...vndInputProps} />
+          <Form.Item
+            name="value"
+            label={t("common.listPrice")}
+            rules={[
+              {
+                validator: async (_, value) => {
+                  const issue = moneyAmountIssue(value);
+                  if (!issue) return;
+                  throw new Error(issue === "negative" ? t("order.valueNegative") : t("order.valuePositive"));
+                },
+              },
+            ]}
+          >
+            <InputNumber {...signedVndInputProps} />
           </Form.Item>
           <Form.Item
             name="commissionPercent"
             label={t("order.commissionPercent")}
             extra={t("order.commissionPercentExtra")}
+            rules={[
+              {
+                validator: async (_, value) => {
+                  const issue = commissionIssue(value);
+                  if (!issue) return;
+                  throw new Error(issue === "range" ? t("order.commissionRange") : t("order.commissionInvalid"));
+                },
+              },
+            ]}
           >
-            <InputNumber min={0} max={100} precision={2} addonAfter="%" style={{ width: "100%" }} />
+            <InputNumber precision={2} addonAfter="%" style={{ width: "100%" }} />
           </Form.Item>
           <Form.Item name="assignedUserId" label={t("common.owner")} rules={[{ required: true }]}>
             <Select
@@ -1176,7 +1226,16 @@ function OrderDetailPage() {
         destroyOnHidden
       >
         <Typography.Paragraph type="secondary">{t("order.addServiceToContractHint")}</Typography.Paragraph>
-        <Form form={addServiceForm} layout="vertical" onFinish={(values) => void addServiceToContract(values)}>
+        <Form
+          form={addServiceForm}
+          layout="vertical"
+          scrollToFirstError
+          onFinishFailed={({ errorFields }) => {
+            const commissionError = errorFields.find((field) => field.name.includes("commissionPercent"))?.errors[0];
+            if (commissionError) message.error(commissionError);
+          }}
+          onFinish={(values) => void addServiceToContract(values)}
+        >
           <Form.Item
             name="serviceId"
             label={t("common.service")}
@@ -1197,9 +1256,17 @@ function OrderDetailPage() {
           <Form.Item
             name="value"
             label={t("order.listPriceVnd")}
-            rules={[{ required: true, message: t("order.enterListPrice") }]}
+            rules={[
+              {
+                validator: async (_, value) => {
+                  const issue = moneyAmountIssue(value);
+                  if (!issue) return;
+                  throw new Error(issue === "negative" ? t("order.valueNegative") : t("order.valuePositive"));
+                },
+              },
+            ]}
           >
-            <InputNumber {...vndInputProps} />
+            <InputNumber {...signedVndInputProps} />
           </Form.Item>
           <Form.Item name="deadline" label={t("order.deadlineLabel")}>
             <DatePicker style={{ width: "100%" }} format={DISPLAY_DATE_FORMAT} />
@@ -1208,8 +1275,17 @@ function OrderDetailPage() {
             name="commissionPercent"
             label={t("order.commissionPercent")}
             extra={t("order.commissionPercentExtra")}
+            rules={[
+              {
+                validator: async (_, value) => {
+                  const issue = commissionIssue(value);
+                  if (!issue) return;
+                  throw new Error(issue === "range" ? t("order.commissionRange") : t("order.commissionInvalid"));
+                },
+              },
+            ]}
           >
-            <InputNumber min={0} max={100} precision={2} addonAfter="%" style={{ width: "100%" }} />
+            <InputNumber precision={2} addonAfter="%" style={{ width: "100%" }} />
           </Form.Item>
           <Form.Item name="assignedUserId" label={t("common.owner")} rules={[{ required: true }]}>
             <Select

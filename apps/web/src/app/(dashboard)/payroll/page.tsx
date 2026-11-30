@@ -1,6 +1,7 @@
 "use client";
 
 import { Alert, Select, Typography, type TableColumnsType } from "antd";
+import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import { useApiHydrate } from "@/components/api-hydrator";
@@ -9,7 +10,6 @@ import { EmptyState } from "@/components/shared/empty-state";
 import { PageHeader } from "@/components/shared/page-header";
 import { PageLoading } from "@/components/shared/page-loading";
 import { UrlQuerySync } from "@/components/shared/url-query-sync";
-import { ds } from "@/lib/design-tokens";
 import { lookupUserName, rememberUserName, resolveEntityLookups } from "@/lib/entity-lookups";
 import { useExpenses } from "@/lib/expenses-store";
 import { formatVndDisplay } from "@/lib/format-vnd";
@@ -28,11 +28,8 @@ function isYearMonth(v: string | null): v is string {
 }
 
 function MoneyCell({ value }: { value: number }) {
-  return (
-    <span style={value < 0 ? { color: ds.danger, fontWeight: 600 } : undefined}>
-      {formatVndDisplay(value)}
-    </span>
-  );
+  const text = formatVndDisplay(value);
+  return value < 0 ? <Typography.Text type="danger">{text}</Typography.Text> : <span>{text}</span>;
 }
 
 export default function PayrollPage() {
@@ -141,7 +138,11 @@ function PayrollPageContent() {
         title: t("payroll.staff"),
         dataIndex: "userName",
         sorter: (a, b) => a.userName.localeCompare(b.userName, "vi"),
-        render: (name: string, row) => (name && name !== row.userId ? name : "—"),
+        render: (name: string, row) => (
+          <Link href={`/payroll/${row.userId}?month=${month}`} onClick={(event) => event.stopPropagation()}>
+            {name && name !== row.userId ? name : "—"}
+          </Link>
+        ),
       },
       {
         title: t("payroll.orderCount"),
@@ -157,7 +158,7 @@ function PayrollPageContent() {
         render: (v: number) => <MoneyCell value={v} />,
       },
     ],
-    [t],
+    [t, month],
   );
 
   if (scope === "none" || !currentUser) {
