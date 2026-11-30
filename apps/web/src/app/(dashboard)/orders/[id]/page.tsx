@@ -41,7 +41,7 @@ import {
 import { ds } from "@/lib/design-tokens";
 import { isOrderDiscussionDeepLink, resolveOrderDetailTab } from "@/lib/order-detail-tab";
 import { allocatePaymentShare, contractMoneyView, nextSiblingDossierNumber, siblingOrders } from "@/lib/order-group";
-import { commissionIssue, moneyAmountIssue, signedVndInputProps } from "@/lib/input-validators";
+import { commissionIssue, commissionPercentForOrderSave, moneyAmountIssue, signedVndInputProps } from "@/lib/input-validators";
 import { useOrders } from "@/lib/orders-store";
 import { useNotifications } from "@/lib/notifications-store";
 import { apiErrorMessage } from "@/lib/http/message";
@@ -238,6 +238,8 @@ function OrderDetailPage() {
   const [editOpen, setEditOpen] = useState(false);
   const [addServiceOpen, setAddServiceOpen] = useState(false);
   const [saving, setSaving] = useState(false);
+  /** Submit may save Số HĐ / VAT while the commission field is empty or unconfirmed. */
+  const allowIncompleteCommission = useRef(false);
   const [addingService, setAddingService] = useState(false);
   const [form] = Form.useForm();
   const [addServiceForm] = Form.useForm();
@@ -579,21 +581,15 @@ function OrderDetailPage() {
       : { id: order.submitterId, name: order.submitterName ?? "" };
     const value = Number(values.value);
     const valueIssue = moneyAmountIssue(values.value);
-    const commissionProblem = commissionIssue(values.commissionPercent, Boolean(values.confirmZeroCommission));
-    if (valueIssue || commissionProblem) {
-      message.error(
-        valueIssue === "negative"
-          ? t("order.valueNegative")
-          : valueIssue
-            ? t("order.valuePositive")
-            : commissionProblem === "zero_unconfirmed"
-              ? t("order.commissionZeroConfirm")
-              : commissionProblem === "range"
-                ? t("order.commissionRange")
-                : t("order.commissionRequired"),
-      );
+    if (valueIssue) {
+      message.error(valueIssue === "negative" ? t("order.valueNegative") : t("order.valuePositive"));
       return;
     }
+    const formCommissionForAdd = commissionPercentForOrderSave(
+      values.commissionPercent,
+      Boolean(values.confirmZeroCommission),
+      null,
+    );
     if (!service || !assigned || !submitter || !Number.isFinite(value)) {
       message.error(t("common.requiredMissing"));
       return;
@@ -620,10 +616,7 @@ function OrderDetailPage() {
 
       const orderNumber = nextSiblingDossierNumber(siblings);
       const vatRate = order.needsVat ? 10 : 0;
-      const formCommission =
-        values.commissionPercent != null && values.commissionPercent !== ""
-          ? Number(values.commissionPercent)
-          : order.commissionPercent;
+      const formCommission = formCommissionForAdd ?? undefined;
       const apiOrder = await ordersApi.create(
         mapUiOrderToCreateApi({
           orderNumber,
@@ -908,7 +901,15 @@ function OrderDetailPage() {
         <Form
           form={form}
           layout="vertical"
+          onSubmitCapture={() => {
+            allowIncompleteCommission.current = true;
+          }}
+          onFinishFailed={() => {
+            allowIncompleteCommission.current = false;
+            void form.validateFields(["commissionPercent"]).catch(() => undefined);
+          }}
           onFinish={async (values) => {
+            allowIncompleteCommission.current = false;
             const customer = resolveCatalogEntity(customers, values.customerId, {
               id: order.customerId,
               name: order.customerName,
@@ -948,26 +949,16 @@ function OrderDetailPage() {
 
             const value = Number(values.value);
             const valueIssue = moneyAmountIssue(values.value);
-            const commissionProblem = commissionIssue(values.commissionPercent, Boolean(values.confirmZeroCommission));
-            if (valueIssue || commissionProblem) {
-              message.error(
-                valueIssue === "negative"
-                  ? t("order.valueNegative")
-                  : valueIssue
-                    ? t("order.valuePositive")
-                    : commissionProblem === "zero_unconfirmed"
-                      ? t("order.commissionZeroConfirm")
-                      : commissionProblem === "range"
-                        ? t("order.commissionRange")
-                        : t("order.commissionRequired"),
-              );
+            if (valueIssue) {
+              message.error(valueIssue === "negative" ? t("order.valueNegative") : t("order.valuePositive"));
               return;
             }
             const vatRate = values.needsVat ? 10 : 0;
-            const formCommission =
-              values.commissionPercent != null && values.commissionPercent !== ""
-                ? Number(values.commissionPercent)
-                : null;
+            const formCommission = commissionPercentForOrderSave(
+              values.commissionPercent,
+              Boolean(values.confirmZeroCommission),
+              order.commissionPercent ?? null,
+            );
             const deadline = toStorageDate(values.deadline) ?? null;
             const zaloGroupUrl =
               typeof values.zaloGroupUrl === "string" ? values.zaloGroupUrl.trim() || null : null;
@@ -1123,14 +1114,15 @@ function OrderDetailPage() {
             name="commissionPercent"
             label={t("order.commissionPercent")}
             extra={t("order.commissionPercentExtra")}
+            dependencies={["confirmZeroCommission"]}
             rules={[
               {
                 validator: async (_, value) => {
+                  if (allowIncompleteCommission.current) return;
                   const issue = commissionIssue(value, Boolean(form.getFieldValue("confirmZeroCommission")));
-                  if (!issue) return;
+                  if (!issue || issue === "missing") return;
                   if (issue === "range") throw new Error(t("order.commissionRange"));
-                  if (issue === "zero_unconfirmed") throw new Error(t("order.commissionZeroConfirm"));
-                  throw new Error(t("order.commissionRequired"));
+                  throw new Error(t("order.commissionZeroConfirm"));
                 },
               },
             ]}
@@ -1138,7 +1130,9 @@ function OrderDetailPage() {
             <InputNumber precision={2} addonAfter="%" style={{ width: "100%" }} />
           </Form.Item>
           <Form.Item name="confirmZeroCommission" valuePropName="checked">
-            <Checkbox>{t("order.commissionZeroConfirm")}</Checkbox>
+            <Checkbox onChange={() => void form.validateFields(["commissionPercent"]).catch(() => undefined)}>
+              {t("order.commissionZeroConfirm")}
+            </Checkbox>
           </Form.Item>
           <Form.Item name="assignedUserId" label={t("common.owner")} rules={[{ required: true }]}>
             <Select
@@ -1226,7 +1220,15 @@ function OrderDetailPage() {
             >
               {t("common.cancel")}
             </Button>
-            <Button type="primary" htmlType="submit" loading={saving} disabled={saving}>
+            <Button
+              type="primary"
+              htmlType="submit"
+              loading={saving}
+              disabled={saving}
+              onClick={() => {
+                allowIncompleteCommission.current = true;
+              }}
+            >
               {t("common.save")}
             </Button>
           </Space>
@@ -1242,7 +1244,20 @@ function OrderDetailPage() {
         destroyOnHidden
       >
         <Typography.Paragraph type="secondary">{t("order.addServiceToContractHint")}</Typography.Paragraph>
-        <Form form={addServiceForm} layout="vertical" onFinish={(values) => void addServiceToContract(values)}>
+        <Form
+          form={addServiceForm}
+          layout="vertical"
+          onSubmitCapture={() => {
+            allowIncompleteCommission.current = true;
+          }}
+          onFinishFailed={() => {
+            allowIncompleteCommission.current = false;
+          }}
+          onFinish={(values) => {
+            allowIncompleteCommission.current = false;
+            void addServiceToContract(values);
+          }}
+        >
           <Form.Item
             name="serviceId"
             label={t("common.service")}
@@ -1282,14 +1297,15 @@ function OrderDetailPage() {
             name="commissionPercent"
             label={t("order.commissionPercent")}
             extra={t("order.commissionPercentExtra")}
+            dependencies={["confirmZeroCommission"]}
             rules={[
               {
                 validator: async (_, value) => {
+                  if (allowIncompleteCommission.current) return;
                   const issue = commissionIssue(value, Boolean(addServiceForm.getFieldValue("confirmZeroCommission")));
-                  if (!issue) return;
+                  if (!issue || issue === "missing") return;
                   if (issue === "range") throw new Error(t("order.commissionRange"));
-                  if (issue === "zero_unconfirmed") throw new Error(t("order.commissionZeroConfirm"));
-                  throw new Error(t("order.commissionRequired"));
+                  throw new Error(t("order.commissionZeroConfirm"));
                 },
               },
             ]}
@@ -1297,7 +1313,11 @@ function OrderDetailPage() {
             <InputNumber precision={2} addonAfter="%" style={{ width: "100%" }} />
           </Form.Item>
           <Form.Item name="confirmZeroCommission" valuePropName="checked">
-            <Checkbox>{t("order.commissionZeroConfirm")}</Checkbox>
+            <Checkbox
+              onChange={() => void addServiceForm.validateFields(["commissionPercent"]).catch(() => undefined)}
+            >
+              {t("order.commissionZeroConfirm")}
+            </Checkbox>
           </Form.Item>
           <Form.Item name="assignedUserId" label={t("common.owner")} rules={[{ required: true }]}>
             <Select
@@ -1337,7 +1357,15 @@ function OrderDetailPage() {
             <Button onClick={() => setAddServiceOpen(false)} disabled={addingService}>
               {t("common.cancel")}
             </Button>
-            <Button type="primary" htmlType="submit" loading={addingService} disabled={addingService}>
+            <Button
+              type="primary"
+              htmlType="submit"
+              loading={addingService}
+              disabled={addingService}
+              onClick={() => {
+                allowIncompleteCommission.current = true;
+              }}
+            >
               {t("order.addServiceLine")}
             </Button>
           </Space>

@@ -48,6 +48,23 @@ export function commissionIssue(value: unknown, confirmedZero = false): Commissi
   return null;
 }
 
+/**
+ * Percent stored with the rest of an order save.
+ * Empty stays null ("chưa nhập %"). A valid number, including confirmed 0, is stored.
+ * Unconfirmed 0 and out-of-range values are not a commission save — keep `previous`
+ * so Số HĐ / VAT can still be saved.
+ */
+export function commissionPercentForOrderSave(
+  value: unknown,
+  confirmedZero: boolean,
+  previous: number | null | undefined = null,
+): number | null {
+  const issue = commissionIssue(value, confirmedZero);
+  if (issue === "missing") return null;
+  if (issue == null) return Number(value);
+  return previous ?? null;
+}
+
 const MOBILE_PREFIX = /^(3|5|7|8|9)\d{8}$/;
 const LANDLINE_PREFIX = /^2\d{8,9}$/;
 

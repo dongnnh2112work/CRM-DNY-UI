@@ -4,7 +4,7 @@ import { MinusCircleOutlined, PlusOutlined } from "@ant-design/icons";
 import { Alert, App, Button, Checkbox, DatePicker, Form, Input, InputNumber, Select, Space, Typography } from "antd";
 import dayjs from "dayjs";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Suspense, useEffect, useMemo, useState } from "react";
+import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { useApiHydrate } from "@/components/api-hydrator";
 import { PageHeader } from "@/components/shared/page-header";
 import { PageLoading } from "@/components/shared/page-loading";
@@ -14,7 +14,7 @@ import { ds } from "@/lib/design-tokens";
 import { useCustomers } from "@/lib/customers-store";
 import { rememberContractNumber } from "@/lib/entity-lookups";
 import { DISPLAY_DATE_FORMAT, toStorageDate } from "@/lib/format-date";
-import { commissionIssue, moneyAmountIssue, signedVndInputProps } from "@/lib/input-validators";
+import { commissionIssue, commissionPercentForOrderSave, moneyAmountIssue, signedVndInputProps } from "@/lib/input-validators";
 import { apiErrorMessage } from "@/lib/http/message";
 import { deadlineFromService, nextContractNumber } from "@/lib/order-helpers";
 import { useOrders } from "@/lib/orders-store";
@@ -81,6 +81,8 @@ function NewOrderPageContent() {
   const activeUsers = users.filter((u) => u.status === "active");
   const [form] = Form.useForm();
   const [saving, setSaving] = useState(false);
+  /** Creating the order (including Số HĐ) must not wait on a commission percent. */
+  const allowIncompleteCommission = useRef(false);
   const catalogs = useOrderFormCatalogs(true);
   const knownPrefill = customers.find((customer) => customer.id === prefillCustomerId);
   const prefillCustomer = usePrefillCustomerOption(prefillCustomerId, knownPrefill?.name);
@@ -135,7 +137,15 @@ function NewOrderPageContent() {
           ...(sessionUser ? { submitterId: sessionUser.id } : {}),
           ...(!canAssignPeople && sessionUser ? { assignedUserId: sessionUser.id } : {}),
         }}
+        onSubmitCapture={() => {
+          allowIncompleteCommission.current = true;
+        }}
+        onFinishFailed={() => {
+          allowIncompleteCommission.current = false;
+          void form.validateFields(["commissionPercent"]).catch(() => undefined);
+        }}
         onFinish={async (values) => {
+          allowIncompleteCommission.current = false;
           setSaving(true);
           let createdContractId: string | undefined;
           let createdOrderCount = 0;
@@ -171,17 +181,12 @@ function NewOrderPageContent() {
               message.error(negative ? t("order.valueNegative") : t("order.valuePositive"));
               return;
             }
-            const commissionProblem = commissionIssue(values.commissionPercent, Boolean(values.confirmZeroCommission));
-            if (commissionProblem) {
-              message.error(
-                commissionProblem === "zero_unconfirmed"
-                  ? t("order.commissionZeroConfirm")
-                  : commissionProblem === "range"
-                    ? t("order.commissionRange")
-                    : t("order.commissionRequired"),
-              );
-              return;
-            }
+            const savedCommission =
+              commissionPercentForOrderSave(
+                values.commissionPercent,
+                Boolean(values.confirmZeroCommission),
+                null,
+              ) ?? undefined;
 
             if (values.needsVat) {
               if (!ordersCatalogReady) {
@@ -219,10 +224,6 @@ function NewOrderPageContent() {
             try {
               for (let i = 0; i < resolved.length; i++) {
                 const { service, value, line } = resolved[i];
-                const formCommission =
-                  values.commissionPercent != null && values.commissionPercent !== ""
-                    ? Number(values.commissionPercent)
-                    : undefined;
                 const apiOrder = await ordersApi.create(
                   mapUiOrderToCreateApi({
                     orderNumber: numbers[i],
@@ -235,7 +236,7 @@ function NewOrderPageContent() {
                     vatRate,
                     stage: "new",
                     notes: values.notes,
-                    commissionPercent: formCommission,
+                    commissionPercent: savedCommission,
                   }),
                 );
                 const mapped = mapApiOrderToUi(apiOrder, {
@@ -247,7 +248,7 @@ function NewOrderPageContent() {
                 });
                 created.push({
                   ...mapped,
-                  commissionPercent: mapped.commissionPercent ?? formCommission,
+                  commissionPercent: mapped.commissionPercent ?? savedCommission,
                   zaloGroupUrl: values.zaloGroupUrl?.trim() || undefined,
                   deadline: toStorageDate(line.deadline),
                   needsVat: Boolean(values.needsVat),
@@ -390,14 +391,15 @@ function NewOrderPageContent() {
           name="commissionPercent"
           label={t("order.commissionPercent")}
           extra={t("order.commissionPercentExtra")}
+          dependencies={["confirmZeroCommission"]}
           rules={[
             {
               validator: async (_, value) => {
+                if (allowIncompleteCommission.current) return;
                 const issue = commissionIssue(value, Boolean(form.getFieldValue("confirmZeroCommission")));
-                if (!issue) return;
+                if (!issue || issue === "missing") return;
                 if (issue === "range") throw new Error(t("order.commissionRange"));
-                if (issue === "zero_unconfirmed") throw new Error(t("order.commissionZeroConfirm"));
-                throw new Error(t("order.commissionRequired"));
+                throw new Error(t("order.commissionZeroConfirm"));
               },
             },
           ]}
@@ -405,7 +407,9 @@ function NewOrderPageContent() {
           <InputNumber precision={2} addonAfter="%" style={{ width: "100%" }} />
         </Form.Item>
         <Form.Item name="confirmZeroCommission" valuePropName="checked">
-          <Checkbox>{t("order.commissionZeroConfirm")}</Checkbox>
+          <Checkbox onChange={() => void form.validateFields(["commissionPercent"]).catch(() => undefined)}>
+            {t("order.commissionZeroConfirm")}
+          </Checkbox>
         </Form.Item>
         <Form.Item name="assignedUserId" label={t("common.owner")} rules={[{ required: true }]}>
           <Select
@@ -491,7 +495,15 @@ function NewOrderPageContent() {
           >
             {t("common.cancel")}
           </Button>
-          <Button type="primary" htmlType="submit" loading={saving} disabled={saving}>
+          <Button
+            type="primary"
+            htmlType="submit"
+            loading={saving}
+            disabled={saving}
+            onClick={() => {
+              allowIncompleteCommission.current = true;
+            }}
+          >
             {t("common.createOrder")}
           </Button>
         </Space>
