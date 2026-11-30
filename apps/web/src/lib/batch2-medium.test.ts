@@ -12,7 +12,7 @@ import { columnPrefsKey } from "@/lib/column-visibility";
 import { formatVndDisplay } from "@/lib/format-vnd";
 import {
   commissionIssue,
-  commissionPercentForOrderSave,
+  commissionPercentOrNull,
   duplicatePendingExpense,
   duplicatePhoneCustomer,
   installmentAmountIssue,
@@ -294,24 +294,20 @@ describe("batch 2 validators and shell helpers", () => {
     expect(installmentAmountIssue(900, 600, { amount: 400, status: "paid" })).toBeNull();
   });
 
-  it("requires commission and keeps 100% while warning on unconfirmed 0", () => {
-    expect(commissionIssue("")).toBe("missing");
-    expect(commissionIssue(0, false)).toBe("zero_unconfirmed");
-    expect(commissionIssue(0, true)).toBeNull();
-    expect(commissionIssue(100, false)).toBeNull();
-    expect(commissionIssue(101)).toBe("range");
-  });
-
-  it("commissionIssue: empty, unconfirmed 0, confirmed 0, and a positive percent", () => {
-    expect(commissionIssue(null)).toBe("missing");
-    expect(commissionIssue(undefined)).toBe("missing");
-    expect(commissionIssue(0, false)).toBe("zero_unconfirmed");
-    expect(commissionIssue(0, true)).toBeNull();
-    expect(commissionIssue(12.5, false)).toBeNull();
-    expect(commissionPercentForOrderSave("", false, 10)).toBeNull();
-    expect(commissionPercentForOrderSave(0, false, 10)).toBe(10);
-    expect(commissionPercentForOrderSave(0, true, 10)).toBe(0);
-    expect(commissionPercentForOrderSave(12.5, false, null)).toBe(12.5);
+  it("accepts an empty commission, 0, 100, and 50.5, and rejects anything outside 0–100", () => {
+    expect(commissionIssue("")).toBeNull();
+    expect(commissionIssue(null)).toBeNull();
+    expect(commissionIssue(undefined)).toBeNull();
+    expect(commissionIssue(0)).toBeNull();
+    expect(commissionIssue(100)).toBeNull();
+    expect(commissionIssue(50.5)).toBeNull();
+    expect(commissionIssue(-1)).toBe("range");
+    expect(commissionIssue(100.01)).toBe("range");
+    expect(commissionIssue("nope")).toBe("invalid");
+    expect(commissionIssue(Number.NaN)).toBe("invalid");
+    expect(commissionPercentOrNull("")).toBeNull();
+    expect(commissionPercentOrNull(0)).toBe(0);
+    expect(commissionPercentOrNull(50.5)).toBe(50.5);
   });
 
   it("formatVndDisplay keeps a real minus sign on a negative salary", () => {

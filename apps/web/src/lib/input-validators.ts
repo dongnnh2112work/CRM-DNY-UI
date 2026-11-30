@@ -1,7 +1,7 @@
 import type { Customer, Order, OrderExpense } from "@/lib/types";
 
 export type MoneyIssue = "missing" | "invalid" | "negative" | "not_positive";
-export type CommissionIssue = "missing" | "invalid" | "range" | "zero_unconfirmed";
+export type CommissionIssue = "invalid" | "range";
 
 /** Giữ dấu trừ để form báo lỗi thay vì nuốt thành 0. */
 export function parseSignedVnd(display: string | undefined): number {
@@ -38,31 +38,28 @@ export function moneyAmountIssue(value: unknown): MoneyIssue | null {
   return null;
 }
 
-/** 100% được phép. 0% chỉ khi người dùng xác nhận rõ. Thiếu % không được coi là 0. */
-export function commissionIssue(value: unknown, confirmedZero = false): CommissionIssue | null {
-  if (value == null || value === "") return "missing";
-  const percent = typeof value === "number" ? value : Number(value);
-  if (!Number.isFinite(percent)) return "invalid";
-  if (percent < 0 || percent > 100) return "range";
-  if (percent === 0 && !confirmedZero) return "zero_unconfirmed";
+/**
+ * Empty is allowed and stored as null ("chưa nhập %").
+ * 0–100 inclusive is valid, including 0 (no commission). Anything else is an error.
+ */
+export function commissionIssue(value: unknown): CommissionIssue | null {
+  if (value == null) return null;
+  if (typeof value === "string") {
+    const text = value.trim();
+    if (!text) return null;
+    if (!/^[+-]?(?:\d+(?:\.\d+)?|\.\d+)$/.test(text)) return "invalid";
+    return commissionIssue(Number(text));
+  }
+  if (typeof value !== "number" || !Number.isFinite(value)) return "invalid";
+  if (value < 0 || value > 100) return "range";
   return null;
 }
 
-/**
- * Percent stored with the rest of an order save.
- * Empty stays null ("chưa nhập %"). A valid number, including confirmed 0, is stored.
- * Unconfirmed 0 and out-of-range values are not a commission save — keep `previous`
- * so Số HĐ / VAT can still be saved.
- */
-export function commissionPercentForOrderSave(
-  value: unknown,
-  confirmedZero: boolean,
-  previous: number | null | undefined = null,
-): number | null {
-  const issue = commissionIssue(value, confirmedZero);
-  if (issue === "missing") return null;
-  if (issue == null) return Number(value);
-  return previous ?? null;
+/** Null when the field is empty. Only call after commissionIssue(value) is null. */
+export function commissionPercentOrNull(value: unknown): number | null {
+  if (value == null) return null;
+  if (typeof value === "string" && value.trim() === "") return null;
+  return Number(value);
 }
 
 const MOBILE_PREFIX = /^(3|5|7|8|9)\d{8}$/;
