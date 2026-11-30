@@ -123,8 +123,9 @@ describe("batch 3 low helpers", () => {
       storeUser: null,
       sessionUser: { id: "user-test", displayName: "TEST Bee", roleCodes: ["STAFF"] },
     });
-    expect(getPayrollScope(actor, null, [])).toBe("self");
-    expect(getPayrollScope(actor, null, ["commission.view"])).toBe("all");
+    expect(getPayrollScope(actor, null, [])).toBe("none");
+    expect(getPayrollScope(actor, null, ["order.view"])).toBe("self");
+    expect(getPayrollScope(actor, null, ["commission.view", "order.view"])).toBe("all");
   });
 
   it("clears the save lock after success and failure", async () => {
