@@ -1,6 +1,5 @@
 "use client";
 
-import { HolderOutlined } from "@ant-design/icons";
 import { Card, Tag, Tooltip, Typography, theme } from "antd";
 import { DragDropContext, Draggable, Droppable, type DropResult } from "@hello-pangea/dnd";
 import { StatusBadge } from "@/components/shared/status-badge";
@@ -127,123 +126,102 @@ export function KanbanBoard({ orders, groupOrders, onMove }: KanbanBoardProps) {
                                     boxShadow: overdue ? `inset 3px 0 0 ${ds.danger}` : undefined,
                                   }}
                                 >
-                                  <div style={{ display: "flex", gap: 6, alignItems: "flex-start" }}>
-                                    <Tooltip title={t("order.dragHandle")}>
-                                      <span
-                                        aria-hidden
-                                        style={{
-                                          display: "inline-flex",
-                                          alignItems: "center",
-                                          justifyContent: "center",
-                                          width: 28,
-                                          minHeight: 36,
-                                          borderRadius: token.borderRadiusSM,
-                                          border: `1px dashed ${token.colorPrimary}`,
-                                          background: token.colorPrimaryBg,
-                                          color: token.colorPrimary,
-                                          flexShrink: 0,
-                                        }}
-                                      >
-                                        <HolderOutlined />
-                                      </span>
-                                    </Tooltip>
-                                    <Link
-                                      href={`/orders/${order.id}`}
-                                      style={{ textDecoration: "none", color: "inherit", flex: 1, minWidth: 0 }}
-                                    >
-                                      <div style={{ display: "flex", justifyContent: "space-between", gap: 4 }}>
-                                        <Typography.Text strong style={{ fontSize: ds.fontSize.caption }}>
-                                          {order.orderNumber}
-                                          {overdue ? (
-                                            <Tag color="error" style={{ marginLeft: 6 }}>
-                                              {t("common.overdue")}
-                                            </Tag>
-                                          ) : null}
-                                        </Typography.Text>
-                                        {groupSize > 1 ? (
-                                          <Tag style={{ marginInlineEnd: 0 }}>
-                                            {t("order.groupTag", { count: groupSize })}
+                                  <Link
+                                    href={`/orders/${order.id}`}
+                                    style={{ textDecoration: "none", color: "inherit", display: "block" }}
+                                  >
+                                    <div style={{ display: "flex", justifyContent: "space-between", gap: 4 }}>
+                                      <Typography.Text strong style={{ fontSize: ds.fontSize.caption }}>
+                                        {order.orderNumber}
+                                        {overdue ? (
+                                          <Tag color="error" style={{ marginLeft: 6 }}>
+                                            {t("common.overdue")}
                                           </Tag>
                                         ) : null}
-                                      </div>
+                                      </Typography.Text>
+                                      {groupSize > 1 ? (
+                                        <Tag style={{ marginInlineEnd: 0 }}>
+                                          {t("order.groupTag", { count: groupSize })}
+                                        </Tag>
+                                      ) : null}
+                                    </div>
+                                    <div
+                                      style={{
+                                        fontSize: ds.fontSize.caption,
+                                        color: token.colorTextSecondary,
+                                        marginTop: 4,
+                                        overflow: "hidden",
+                                        textOverflow: "ellipsis",
+                                        whiteSpace: "nowrap",
+                                      }}
+                                      title={entityDisplayName(order.customerName)}
+                                    >
+                                      {entityDisplayName(order.customerName)}
+                                    </div>
+                                    <Tooltip title={serviceDisplayName(order, services)}>
                                       <div
                                         style={{
                                           fontSize: ds.fontSize.caption,
-                                          color: token.colorTextSecondary,
                                           marginTop: 4,
-                                          overflow: "hidden",
-                                          textOverflow: "ellipsis",
-                                          whiteSpace: "nowrap",
+                                          color: token.colorText,
+                                          whiteSpace: "normal",
+                                          overflowWrap: "anywhere",
                                         }}
-                                        title={entityDisplayName(order.customerName)}
                                       >
-                                        {entityDisplayName(order.customerName)}
+                                        {serviceDisplayName(order, services)}
                                       </div>
-                                      <Tooltip title={serviceDisplayName(order, services)}>
-                                        <div
+                                    </Tooltip>
+                                    {order.zaloGroupUrl ? (
+                                      <div style={{ marginTop: 6 }}>
+                                        <ZaloGroupLink url={order.zaloGroupUrl} variant="tag" />
+                                      </div>
+                                    ) : null}
+                                    <div
+                                      style={{
+                                        display: "flex",
+                                        justifyContent: "space-between",
+                                        marginTop: 8,
+                                        fontSize: ds.fontSize.caption,
+                                        alignItems: "center",
+                                        gap: 8,
+                                        color: token.colorTextSecondary,
+                                        minWidth: 0,
+                                      }}
+                                    >
+                                      <span style={{ flexShrink: 0, whiteSpace: "nowrap" }}>
+                                        {formatVndDisplay(order.value)}
+                                      </span>
+                                      <Tooltip title={entityDisplayName(order.assignedUserName)}>
+                                        <Tag
                                           style={{
                                             fontSize: ds.fontSize.caption,
-                                            marginTop: 4,
-                                            color: token.colorText,
+                                            marginInlineEnd: 0,
+                                            maxWidth: "100%",
+                                            height: "auto",
                                             whiteSpace: "normal",
                                             overflowWrap: "anywhere",
                                           }}
                                         >
-                                          {serviceDisplayName(order, services)}
-                                        </div>
+                                          {entityDisplayName(order.assignedUserName)}
+                                        </Tag>
                                       </Tooltip>
-                                      {order.zaloGroupUrl ? (
-                                        <div style={{ marginTop: 6 }}>
-                                          <ZaloGroupLink url={order.zaloGroupUrl} variant="tag" />
-                                        </div>
-                                      ) : null}
+                                    </div>
+                                    {fileCount > 0 ? (
                                       <div
                                         style={{
-                                          display: "flex",
-                                          justifyContent: "space-between",
-                                          marginTop: 8,
+                                          marginTop: 6,
                                           fontSize: ds.fontSize.caption,
-                                          alignItems: "center",
-                                          gap: 8,
-                                          color: token.colorTextSecondary,
-                                          minWidth: 0,
+                                          color: token.colorTextTertiary,
                                         }}
                                       >
-                                        <span style={{ flexShrink: 0, whiteSpace: "nowrap" }}>
-                                          {formatVndDisplay(order.value)}
-                                        </span>
-                                        <Tooltip title={entityDisplayName(order.assignedUserName)}>
-                                          <Tag
-                                            style={{
-                                              fontSize: ds.fontSize.caption,
-                                              marginInlineEnd: 0,
-                                              maxWidth: "100%",
-                                              height: "auto",
-                                              whiteSpace: "normal",
-                                              overflowWrap: "anywhere",
-                                            }}
-                                          >
-                                            {entityDisplayName(order.assignedUserName)}
-                                          </Tag>
-                                        </Tooltip>
+                                        {countLabel(
+                                          fileCount,
+                                          t("order.fileCountOne"),
+                                          t("order.fileCount", { count: fileCount }),
+                                        )}
                                       </div>
-                                      {fileCount > 0 ? (
-                                        <div
-                                          style={{
-                                            marginTop: 6,
-                                            fontSize: ds.fontSize.caption,
-                                            color: token.colorTextTertiary,
-                                          }}
-                                        >
-                                          {countLabel(
-                                            fileCount,
-                                            t("order.fileCountOne"),
-                                            t("order.fileCount", { count: fileCount }),
-                                          )}
-                                        </div>
-                                      ) : null}
-                                    </Link>
-                                  </div>
+                                    ) : null}
+                                  </Link>
                                 </Card>
                               </div>
                             )}
