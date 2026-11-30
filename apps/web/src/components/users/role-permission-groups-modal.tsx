@@ -7,7 +7,7 @@ import { PageHeader } from "@/components/shared/page-header";
 import { PermissionGroupEditor } from "@/components/users/permission-group-editor";
 import { ReassignPendingConfirmModal } from "@/components/users/reassign-pending-confirm";
 import { ALL_PERMISSION_CODES, permissionTitle } from "@/lib/permission-catalog";
-import { canReplaceRoleGroups, formatViewGaps, missingViewPermissions } from "@/lib/permission-consistency";
+import { canReplaceRoleGroups } from "@/lib/permission-consistency";
 import { ds } from "@/lib/design-tokens";
 import { fetchAllPages, unwrapList, type PageResult } from "@/lib/http/paging";
 import { apiErrorMessage } from "@/lib/http/message";
@@ -529,7 +529,6 @@ export function RolePermissionGroupsAdmin({
               >
                 {groups.map((group) => {
                   const codes = permissionCodesOf(group);
-                  const gaps = missingViewPermissions(codes);
                   return (
                     <div
                       key={group.id}
@@ -556,11 +555,6 @@ export function RolePermissionGroupsAdmin({
                               </Tag>
                             ))}
                           </Space>
-                        ) : null}
-                        {gaps.length ? (
-                          <Typography.Text type="warning" style={{ fontSize: ds.fontSize.caption }}>
-                            {t("user.groupViewGap", { detail: formatViewGaps(gaps) })}
-                          </Typography.Text>
                         ) : null}
                       </Space>
                       {canManageGroups ? (

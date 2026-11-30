@@ -5,7 +5,6 @@ import { useEffect, useMemo, useState } from "react";
 import { ds } from "@/lib/design-tokens";
 import { apiErrorMessage } from "@/lib/http/message";
 import { ApiError } from "@/lib/http/errors";
-import type { MessageKey } from "@/lib/i18n";
 import { PERMISSION } from "@/lib/rbac";
 import { useSession } from "@/lib/session/session-provider";
 import { useT } from "@/lib/use-t";
@@ -15,7 +14,6 @@ import {
   type IdentityPermissionGroup,
 } from "@/modules/identity-admin/api";
 import { groupPermissionCodes, permissionMatchesQuery, permissionResourceTitleKey } from "@/lib/permission-catalog";
-import { formatViewGaps, missingViewPermissions } from "@/lib/permission-consistency";
 import { applyPermissionImplies, applyVisiblePermissionChange, impliedLockedCodes } from "@/lib/permission-implies";
 import { permissionCodesOf, unwrapIdentityEntity } from "@/modules/identity-admin/map-to-ui";
 import { PermissionLabel } from "@/components/users/permission-label";
@@ -29,10 +27,6 @@ function slugifyGroupCode(label: string) {
     .replace(/^_|_$/g, "");
   return base ? `custom.${base}` : `custom.${Date.now()}`;
 }
-
-const IMPLIED_LOCK_HINT: Partial<Record<string, MessageKey>> = {
-  [PERMISSION.serviceArchive]: "user.permImplied.service.archive",
-};
 
 function catalogCodes(items: IdentityPermission[]): IdentityPermission[] {
   const seen = new Set<string>();
@@ -101,7 +95,6 @@ export function PermissionGroupEditor({
       .finally(() => setLoadingDetail(false));
   }, [open, group]);
 
-  const viewGaps = useMemo(() => missingViewPermissions(applyPermissionImplies(picked)), [picked]);
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
     return permissions.filter((item) => {
@@ -181,14 +174,6 @@ export function PermissionGroupEditor({
       {!canManage ? (
         <Alert type="warning" showIcon style={{ marginBottom: 12 }} title={t("user.groupNeedPermManage")} />
       ) : null}
-      {viewGaps.length > 0 ? (
-        <Alert
-          type="warning"
-          showIcon
-          style={{ marginBottom: 12 }}
-          title={t("user.groupViewGap", { detail: formatViewGaps(viewGaps) })}
-        />
-      ) : null}
       <Space direction="vertical" size={12} style={{ width: "100%" }}>
         <div>
           <Typography.Text type="secondary" style={{ fontSize: ds.fontSize.bodySm }}>
@@ -267,33 +252,16 @@ export function PermissionGroupEditor({
                       {t(permissionResourceTitleKey(bucket.resource))}
                     </Typography.Text>
                     <Space direction="vertical" size={6} style={{ width: "100%", marginTop: 6 }}>
-                      {bucket.items.map((item) => {
-                        const hint = locked.has(item.code) ? IMPLIED_LOCK_HINT[item.code] : undefined;
-                        return (
-                          <div key={item.code}>
-                            <Checkbox
-                              value={item.code}
-                              disabled={locked.has(item.code)}
-                              style={{ marginInlineStart: 0, alignItems: "flex-start" }}
-                            >
-                              <PermissionLabel code={item.code} />
-                            </Checkbox>
-                            {hint ? (
-                              <Typography.Text
-                                type="secondary"
-                                style={{
-                                  display: "block",
-                                  marginInlineStart: 24,
-                                  fontSize: ds.fontSize.caption,
-                                  lineHeight: 1.4,
-                                }}
-                              >
-                                {t(hint)}
-                              </Typography.Text>
-                            ) : null}
-                          </div>
-                        );
-                      })}
+                      {bucket.items.map((item) => (
+                        <Checkbox
+                          key={item.code}
+                          value={item.code}
+                          disabled={locked.has(item.code)}
+                          style={{ marginInlineStart: 0, alignItems: "flex-start" }}
+                        >
+                          <PermissionLabel code={item.code} />
+                        </Checkbox>
+                      ))}
                     </Space>
                   </div>
                 ))

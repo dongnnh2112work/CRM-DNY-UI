@@ -34,7 +34,7 @@ import {
   paymentsForCollection,
   upcomingCollectionPayments,
 } from "@/lib/payment-visibility";
-import { canReplaceRoleGroups, missingViewPermissions } from "@/lib/permission-consistency";
+import { canReplaceRoleGroups } from "@/lib/permission-consistency";
 import { expenseReviewBlock } from "@/lib/rbac";
 import { rowsFromXlsx, rowsToXlsxBuffer } from "@/lib/spreadsheet";
 import type { Order, OrderExpense, PaymentInstallment, PaymentRecord } from "@/lib/types";
@@ -374,11 +374,7 @@ describe("batch 2 validators and shell helpers", () => {
     expect(() => parsePage({ unexpected: true })).toThrow(PageShapeError);
   });
 
-  it("warns when a permission group can mutate without view and will not save unknown groups", () => {
-    expect(missingViewPermissions(["order.update", "order.view"])).toEqual([]);
-    expect(missingViewPermissions(["expense.approve"])).toEqual([
-      { resource: "expense", mutate: ["expense.approve"] },
-    ]);
+  it("will not replace role groups until they are known", () => {
     expect(canReplaceRoleGroups({ groupsKnown: false, draftCodes: [], loadedCodes: [] })).toBe(false);
     expect(canReplaceRoleGroups({ groupsKnown: true, draftCodes: [], loadedCodes: ["SALES"] })).toBe(true);
   });
