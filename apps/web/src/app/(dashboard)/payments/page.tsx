@@ -1,6 +1,6 @@
 "use client";
 
-import { App, Button, Select, type TableColumnsType } from "antd";
+import { App, Button, Checkbox, Select, type TableColumnsType } from "antd";
 import Link from "next/link";
 import { useCallback, useMemo, useState, type Key } from "react";
 import { BulkActionBar } from "@/components/shared/bulk-action-bar";
@@ -10,18 +10,17 @@ import { StatusBadge } from "@/components/shared/status-badge";
 import { UrlQuerySync } from "@/components/shared/url-query-sync";
 import { exportRowsToXlsx } from "@/lib/export-xlsx";
 import { formatVndDisplay } from "@/lib/format-vnd";
-import { earliestDate, isInDateRange, type DateRangeValue } from "@/lib/date-range";
+import { type DateRangeValue } from "@/lib/date-range";
 import { useOrders } from "@/lib/orders-store";
 import { usePayments } from "@/lib/payments-store";
 import { getStatusMeta, getStatusOptions } from "@/lib/status-config";
-import { matchesTableQuery } from "@/lib/table-search";
 import type { PaymentRecord, PaymentStatus } from "@/lib/types";
 import { useT } from "@/lib/use-t";
 import { useApiHydrate, useRemoteList } from "@/components/api-hydrator";
 import { PageLoading } from "@/components/shared/page-loading";
 import { canLoadScope, isListSliceSettled } from "@/lib/route-data-scopes";
 import { isPaymentListOverdue } from "@/lib/overdue-highlight";
-import { paymentsForCollection } from "@/lib/payment-visibility";
+import { filterPaymentsList } from "@/lib/payments-list";
 import { canCreateOrderRecord } from "@/lib/rbac";
 import { useSession } from "@/lib/session/session-provider";
 
@@ -44,6 +43,7 @@ export default function PaymentsPage() {
   const [query, setQuery] = useState("");
   const [dateRange, setDateRange] = useState<DateRangeValue>(null);
   const [statusFilter, setStatusFilter] = useState<string>("all");
+  const [hideCancelled, setHideCancelled] = useState(false);
   const [selectedRowKeys, setSelectedRowKeys] = useState<Key[]>([]);
   const applyUrlQuery = useCallback((q: string) => {
     setQuery(q);
@@ -51,37 +51,18 @@ export default function PaymentsPage() {
   }, []);
   const [exporting, setExporting] = useState(false);
 
-  const filtered = useMemo(() => {
-    const createdByOrder = new Map(orders.map((o) => [o.id, o.createdAt]));
-    let list = paymentsForCollection(payments, orders);
-    if (statusFilter !== "all") list = list.filter((p) => p.status === statusFilter);
-    if (dateRange?.[0] || dateRange?.[1]) {
-      list = list.filter((p) =>
-        isInDateRange(
-          earliestDate(
-            ...p.installments.flatMap((i) => [i.dueDate, i.paidDate]),
-            createdByOrder.get(p.orderId),
-          ),
-          dateRange,
-        ),
-      );
-    }
-    if (query.trim()) {
-      list = list.filter((p) =>
-        matchesTableQuery(query, [
-          p.orderNumber,
-          p.customerName,
-          p.totalAmount,
-          p.paidAmount,
-          p.remaining,
-          p.status,
-          getStatusMeta("payment", p.status).label,
-          p.installments.length,
-        ]),
-      );
-    }
-    return list;
-  }, [payments, orders, statusFilter, dateRange, query]);
+  const filtered = useMemo(
+    () =>
+      filterPaymentsList(payments, orders, {
+        statusFilter,
+        dateRange,
+        query,
+        hideCancelled,
+        statusLabel: (status) => getStatusMeta("payment", status).label,
+        installmentCount: (payment) => payment.installments.length,
+      }),
+    [payments, orders, statusFilter, dateRange, query, hideCancelled],
+  );
 
   const selectedCount = selectedRowKeys.length;
   const selectedSums = useMemo(() => {
@@ -98,7 +79,7 @@ export default function PaymentsPage() {
   }, [filtered, selectedRowKeys]);
   const clearSelection = () => setSelectedRowKeys([]);
   const hasActiveFilters =
-    Boolean(query.trim()) || statusFilter !== "all" || Boolean(dateRange?.[0] || dateRange?.[1]);
+    Boolean(query.trim()) || statusFilter !== "all" || Boolean(dateRange?.[0] || dateRange?.[1]) || hideCancelled;
 
   const bulkExport = async () => {
     setExporting(true);
@@ -205,6 +186,15 @@ export default function PaymentsPage() {
           style={{ width: 180 }}
           options={[{ value: "all", label: t("common.allStatuses") }, ...getStatusOptions("payment")]}
         />
+        <Checkbox
+          checked={hideCancelled}
+          onChange={(event) => {
+            setHideCancelled(event.target.checked);
+            clearSelection();
+          }}
+        >
+          {t("payment.hideCancelled")}
+        </Checkbox>
       </PageHeader>
       {moneyReady ? (
       <DataTable<PaymentRecord>

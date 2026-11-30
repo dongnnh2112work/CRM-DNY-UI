@@ -30,7 +30,7 @@ export function isCancelledOnlyPayment(payment: PaymentRecord, orders: Order[]):
   return linked.every((order) => order!.stage === "cancelled");
 }
 
-/** Danh sách /payments: không hiện nhóm đã hủy như khoản chưa thu. */
+/** Dashboard “Thanh toán sắp tới” and the optional /payments toggle. Not the default list. */
 export function paymentsForCollection(payments: PaymentRecord[], orders: Order[]): PaymentRecord[] {
   return payments.filter((payment) => !isCancelledOnlyPayment(payment, orders));
 }

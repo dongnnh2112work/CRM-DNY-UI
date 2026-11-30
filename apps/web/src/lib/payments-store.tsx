@@ -11,50 +11,10 @@ import {
   type ReactNode,
 } from "react";
 import { useOrders } from "@/lib/orders-store";
-import {
-  groupContractTotal,
-  groupOrdersByContract,
-  pickPrimaryOrder,
-  presentGroupPayment,
-  recalcPayment,
-} from "@/lib/order-group";
+import { presentGroupPayment, recalcPayment } from "@/lib/order-group";
+import { regroupPaymentsWithOrders } from "@/lib/payments-regroup";
 import { isUuid } from "@/lib/http/message";
-import { mergePaymentOrderIds } from "@/lib/payment-visibility";
 import type { Order, PaymentInstallment, PaymentRecord } from "@/lib/types";
-
-function paymentFromGroup(group: Order[], existing?: PaymentRecord): PaymentRecord {
-  const primary = pickPrimaryOrder(group);
-  const totalAmount = groupContractTotal(group);
-  const ids = mergePaymentOrderIds(
-    group.map((o) => o.id),
-    existing?.groupedOrderIds,
-  );
-  const base: PaymentRecord = existing
-    ? {
-        ...existing,
-        orderId: primary.id,
-        orderNumber: primary.orderNumber,
-        customerId: primary.customerId,
-        customerName: primary.customerName,
-        totalAmount,
-        groupedOrderIds: ids,
-        installments: existing.installments,
-      }
-    : {
-        id: `pay-${primary.id}`,
-        orderId: primary.id,
-        orderNumber: primary.orderNumber,
-        customerId: primary.customerId,
-        customerName: primary.customerName,
-        totalAmount,
-        paidAmount: 0,
-        remaining: totalAmount,
-        status: "unpaid",
-        installments: [],
-        groupedOrderIds: ids,
-      };
-  return presentGroupPayment(recalcPayment(base), group);
-}
 
 function finalizeRecord(record: PaymentRecord, orders: Order[]): PaymentRecord {
   const ids = record.groupedOrderIds?.length ? record.groupedOrderIds : [record.orderId];
@@ -71,30 +31,6 @@ function mergeInstallments(
   const byId = new Map(prev.map((installment) => [installment.id, installment]));
   for (const installment of next) byId.set(installment.id, installment);
   return [...byId.values()];
-}
-
-/** Giá HĐ lấy từ đơn đang có. Đợt thu giữ từ record thanh toán, không lấy tổng các đợt làm giá HĐ. */
-function regroupWithOrders(orders: Order[], records: PaymentRecord[]): PaymentRecord[] {
-  if (!orders.length) return records;
-  const grouped = groupOrdersByContract(orders).map((group) =>
-    paymentFromGroup(group, findExistingForGroup(group, records)),
-  );
-  const covered = new Set(grouped.flatMap((p) => [p.orderId, ...(p.groupedOrderIds ?? [])]));
-  const extras = records.filter((p) => {
-    const ids = [p.orderId, ...(p.groupedOrderIds ?? [])];
-    return !ids.some((id) => covered.has(id));
-  });
-  return [...grouped, ...extras];
-}
-
-function findExistingForGroup(group: Order[], prev: PaymentRecord[]): PaymentRecord | undefined {
-  const ids = new Set(group.map((o) => o.id));
-  return prev.find(
-    (p) =>
-      ids.has(p.orderId) ||
-      p.groupedOrderIds?.some((id) => ids.has(id)) ||
-      ids.has(String(p.id ?? "").replace(/^pay-/, "")),
-  );
 }
 
 type PaymentsContextValue = {
@@ -138,11 +74,11 @@ export function PaymentsProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (!hydrated || !ordersReady) return;
-    setPayments((prev) => regroupWithOrders(orders, prev));
+    setPayments((prev) => regroupPaymentsWithOrders(orders, prev));
   }, [orders, ordersReady, hydrated]);
 
   const replacePayments = useCallback((items: PaymentRecord[]) => {
-    setPayments(regroupWithOrders(ordersRef.current, items));
+    setPayments(regroupPaymentsWithOrders(ordersRef.current, items));
   }, []);
 
   const upsertPayment = useCallback((record: PaymentRecord) => {
@@ -169,7 +105,7 @@ export function PaymentsProvider({ children }: { children: ReactNode }) {
           !ids.has(p.orderId) &&
           !p.groupedOrderIds?.some((id) => ids.has(id)),
       );
-      return regroupWithOrders(ordersRef.current, [...next, draft]);
+      return regroupPaymentsWithOrders(ordersRef.current, [...next, draft]);
     });
   }, []);
 
