@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { changePasswordBody } from "@/modules/auth/change-password";
 import {
   compareContractNumbers,
@@ -282,15 +282,11 @@ describe("H5 contract numbers", () => {
 });
 
 describe("CL-C4 dossier numbers", () => {
-  it("refuses to mint from an incomplete catalog", () => {
-    expect(proposeDossierNumbers([], 1, nov2026, false)).toEqual({ ok: false, reason: "incomplete" });
-  });
-
-  it("mints the next November number from a complete catalog, not DNY261101 when later numbers exist", () => {
-    expect(proposeDossierNumbers([], 1, nov2026, true)).toEqual({ ok: true, numbers: ["DNY261101"] });
-    expect(
-      proposeDossierNumbers(["DNY261104", "DNY261105-1", "DNY261001"], 2, nov2026, true),
-    ).toEqual({ ok: true, numbers: ["DNY261106", "DNY261106-1"] });
+  it("mints a time+random code and does not consult the local catalog", () => {
+    vi.spyOn(Math, "random").mockReturnValue(0);
+    expect(proposeDossierNumbers(1, nov2026)).toEqual(["DNY2611000000"]);
+    expect(proposeDossierNumbers(2, nov2026)).toEqual(["DNY2611000000", "DNY2611000000-1"]);
+    vi.restoreAllMocks();
   });
 
   it("pages until total is covered", async () => {

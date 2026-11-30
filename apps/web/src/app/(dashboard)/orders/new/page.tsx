@@ -34,7 +34,6 @@ import { EmptyState } from "@/components/shared/empty-state";
 import { contractsApi } from "@/modules/contracts/api";
 import { ordersApi } from "@/modules/orders/api";
 import {
-  collectOrderNumbers,
   placeholderContractNumber,
   proposeDossierNumbers,
   shouldDeleteOrphanContract,
@@ -173,6 +172,10 @@ function NewOrderPageContent() {
             }
 
             if (values.needsVat) {
+              if (!ordersCatalogReady) {
+                message.error(t("order.dossierCatalogIncomplete"));
+                return;
+              }
               const hd = numericContractNumber(values.contractNumber);
               if (hd == null) {
                 message.error(t("order.enterContractValid"));
@@ -184,19 +187,7 @@ function NewOrderPageContent() {
               }
             }
 
-            const catalog = await collectOrderNumbers((page, pageSize) =>
-              ordersApi.list({ page, pageSize }),
-            );
-            const proposed = proposeDossierNumbers(
-              catalog.orderNumbers,
-              resolved.length,
-              new Date(),
-              catalog.complete,
-            );
-            if (!proposed.ok) {
-              message.error(t("order.dossierCatalogIncomplete"));
-              return;
-            }
+            const numbers = proposeDossierNumbers(resolved.length, new Date());
 
             const vatRate = values.needsVat ? 10 : 0;
             const serviceNames = resolved.map((r) => r.service!.name);
@@ -211,7 +202,6 @@ function NewOrderPageContent() {
             createdContractId = contract.id;
             const savedContractNumber = contract.contractNumber || submittedContractNumber;
             if (contract.id) rememberContractNumber(contract.id, savedContractNumber);
-            const numbers = proposed.numbers;
             const created: Order[] = [];
 
             try {

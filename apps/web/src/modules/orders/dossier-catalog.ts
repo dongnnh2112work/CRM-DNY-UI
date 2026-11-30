@@ -35,19 +35,13 @@ export async function collectOrderNumbers(
   return { orderNumbers: numbers, complete: numbers.length >= total };
 }
 
-/** Mint dossier numbers only from a catalog that was fully loaded. */
-export function proposeDossierNumbers(
-  orderNumbers: string[],
-  count: number,
-  from: Date,
-  complete: boolean,
-): { ok: true; numbers: string[] } | { ok: false; reason: "incomplete" } {
-  if (!complete) return { ok: false, reason: "incomplete" };
-  const base = nextDossierNumber(
-    orderNumbers.map((orderNumber) => ({ orderNumber })),
-    from,
-  );
-  return { ok: true, numbers: splitDossierNumbers(base, Math.max(1, count)) };
+/**
+ * Mint dossier codes with the time+random generator.
+ * A partial or OWN-scoped order list must not change the code or block
+ * contract creation once the order form itself is valid.
+ */
+export function proposeDossierNumbers(count: number, from = new Date()): string[] {
+  return splitDossierNumbers(nextDossierNumber([], from), Math.max(1, count));
 }
 
 /** Non-VAT contracts still need a unique string. Not parsed as a Số HĐ. */
