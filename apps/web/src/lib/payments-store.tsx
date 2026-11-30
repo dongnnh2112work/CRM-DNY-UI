@@ -19,12 +19,16 @@ import {
   recalcPayment,
 } from "@/lib/order-group";
 import { isUuid } from "@/lib/http/message";
+import { mergePaymentOrderIds } from "@/lib/payment-visibility";
 import type { Order, PaymentInstallment, PaymentRecord } from "@/lib/types";
 
 function paymentFromGroup(group: Order[], existing?: PaymentRecord): PaymentRecord {
   const primary = pickPrimaryOrder(group);
   const totalAmount = groupContractTotal(group);
-  const ids = group.map((o) => o.id);
+  const ids = mergePaymentOrderIds(
+    group.map((o) => o.id),
+    existing?.groupedOrderIds,
+  );
   const base: PaymentRecord = existing
     ? {
         ...existing,
