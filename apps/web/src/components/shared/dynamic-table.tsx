@@ -24,6 +24,7 @@ import { ds } from "@/lib/design-tokens";
 import { isReservedCustomFieldKey } from "@/lib/field-defs";
 import { ApiError } from "@/lib/http/errors";
 import { ConfigNotPersistedError } from "@/modules/config/api";
+import { displayCategoryLabel } from "@/lib/service-category-label";
 import { translateSeedFieldLabel, translateStatusLabel } from "@/lib/i18n";
 import { tableColumnKey } from "@/lib/table-index-column";
 import { formatDisplayDate } from "@/lib/format-date";
@@ -239,6 +240,10 @@ export function DynamicTable<T extends object>({
                 {label}
               </Button>
             );
+          }
+          if (def.key === "category") {
+            const text = displayCategoryLabel(value == null ? "" : String(value), t);
+            return text ? <ReadMoreText text={text} /> : "—";
           }
           if (def.type === "checkbox") return value ? t("common.yes") : t("common.no");
           if (def.key === "status" && typeof value === "string") {
@@ -457,9 +462,6 @@ export function DynamicTable<T extends object>({
               />
               <span style={{ flex: 1 }}>{item.label}</span>
               <Tag>{t("col.tableCol")}</Tag>
-              <Tooltip title={t("col.systemLocked")}>
-                <Button size="small" type="text" disabled icon={<DeleteOutlined />} />
-              </Tooltip>
             </div>
               ))
             : null}

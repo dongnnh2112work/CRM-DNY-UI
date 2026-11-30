@@ -11,6 +11,7 @@ import { UrlQuerySync } from "@/components/shared/url-query-sync";
 import { exportRowsToXlsx } from "@/lib/export-xlsx";
 import { formatVndDisplay } from "@/lib/format-vnd";
 import { type DateRangeValue } from "@/lib/date-range";
+import { activeInstallmentCount, installmentCountLabel } from "@/lib/payment-display";
 import { useOrders } from "@/lib/orders-store";
 import { usePayments } from "@/lib/payments-store";
 import { getStatusMeta, getStatusOptions } from "@/lib/status-config";
@@ -59,7 +60,7 @@ export default function PaymentsPage() {
         query,
         hideCancelled,
         statusLabel: (status) => getStatusMeta("payment", status).label,
-        installmentCount: (payment) => payment.installments.length,
+        installmentCount: (payment) => activeInstallmentCount(payment.installments).active,
       }),
     [payments, orders, statusFilter, dateRange, query, hideCancelled],
   );
@@ -153,8 +154,11 @@ export default function PaymentsPage() {
         title: t("payment.installments"),
         key: "inst",
         align: "center",
-        sorter: (a, b) => a.installments.length - b.installments.length,
-        render: (_, r) => r.installments.length,
+        sorter: (a, b) => activeInstallmentCount(a.installments).active - activeInstallmentCount(b.installments).active,
+        render: (_, r) =>
+          installmentCountLabel(r.installments, (active, total) =>
+            t("payment.installmentActiveOf", { active, total }),
+          ),
       },
     ],
     [t],
