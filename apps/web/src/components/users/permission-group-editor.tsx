@@ -5,6 +5,7 @@ import { useEffect, useMemo, useState } from "react";
 import { ds } from "@/lib/design-tokens";
 import { apiErrorMessage } from "@/lib/http/message";
 import { ApiError } from "@/lib/http/errors";
+import type { MessageKey } from "@/lib/i18n";
 import { PERMISSION } from "@/lib/rbac";
 import { useSession } from "@/lib/session/session-provider";
 import { useT } from "@/lib/use-t";
@@ -15,6 +16,7 @@ import {
 } from "@/modules/identity-admin/api";
 import { groupPermissionCodes, permissionMatchesQuery, permissionResourceTitleKey } from "@/lib/permission-catalog";
 import { formatViewGaps, missingViewPermissions } from "@/lib/permission-consistency";
+import { applyPermissionImplies, applyVisiblePermissionChange, impliedLockedCodes } from "@/lib/permission-implies";
 import { permissionCodesOf, unwrapIdentityEntity } from "@/modules/identity-admin/map-to-ui";
 import { PermissionLabel } from "@/components/users/permission-label";
 
@@ -27,6 +29,10 @@ function slugifyGroupCode(label: string) {
     .replace(/^_|_$/g, "");
   return base ? `custom.${base}` : `custom.${Date.now()}`;
 }
+
+const IMPLIED_LOCK_HINT: Partial<Record<string, MessageKey>> = {
+  [PERMISSION.serviceArchive]: "user.permImplied.service.archive",
+};
 
 function catalogCodes(items: IdentityPermission[]): IdentityPermission[] {
   const seen = new Set<string>();
@@ -81,7 +87,7 @@ export function PermissionGroupEditor({
     setCode(group.code);
     const existing = permissionCodesOf(group);
     if (existing.length) {
-      setPicked(existing);
+      setPicked(applyPermissionImplies(existing));
       return;
     }
     setLoadingDetail(true);
@@ -89,13 +95,13 @@ export function PermissionGroupEditor({
       .getPermissionGroup(group.id)
       .then((raw) => {
         const detail = unwrapIdentityEntity<IdentityPermissionGroup>(raw) ?? raw;
-        setPicked(permissionCodesOf(detail));
+        setPicked(applyPermissionImplies(permissionCodesOf(detail)));
       })
       .catch(() => setPicked([]))
       .finally(() => setLoadingDetail(false));
   }, [open, group]);
 
-  const viewGaps = useMemo(() => missingViewPermissions(picked), [picked]);
+  const viewGaps = useMemo(() => missingViewPermissions(applyPermissionImplies(picked)), [picked]);
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
     return permissions.filter((item) => {
@@ -104,6 +110,7 @@ export function PermissionGroupEditor({
     });
   }, [permissions, query, t]);
   const grouped = useMemo(() => groupPermissionCodes(filtered), [filtered]);
+  const locked = useMemo(() => impliedLockedCodes(picked), [picked]);
 
   const onSave = async () => {
     const label = name.trim();
@@ -128,24 +135,25 @@ export function PermissionGroupEditor({
       } else {
         saved = group;
       }
+      const selected = applyPermissionImplies(picked);
       const registered = new Set(catalog.filter((item) => item.id).map((item) => item.code));
-      for (const code of picked) {
-        if (registered.has(code)) continue;
+      for (const permissionCode of selected) {
+        if (registered.has(permissionCode)) continue;
         try {
-          await identityAdminApi.createPermission({ code });
+          await identityAdminApi.createPermission({ code: permissionCode });
         } catch (err) {
           if (!(err instanceof ApiError) || err.statusCode !== 409) throw err;
         }
       }
       const updated = unwrapIdentityEntity<IdentityPermissionGroup>(
-        await identityAdminApi.setGroupPermissions(saved.id, picked),
+        await identityAdminApi.setGroupPermissions(saved.id, selected),
       );
       onSaved({
         ...saved,
         ...updated,
         name: label,
         code: saved.code,
-        permissions: picked,
+        permissions: selected,
       });
       message.success(isCreate ? t("user.groupCreated", { name: label }) : t("user.groupUpdated", { name: label }));
       onClose();
@@ -240,7 +248,15 @@ export function PermissionGroupEditor({
               }}
               value={picked}
               disabled={!canManage}
-              onChange={(next) => setPicked(next.map(String))}
+              onChange={(next) => {
+                setPicked(
+                  applyVisiblePermissionChange(
+                    picked,
+                    next.map(String),
+                    filtered.map((item) => item.code),
+                  ),
+                );
+              }}
             >
               {grouped.length === 0 ? (
                 <Empty description={t("common.noResults")} />
@@ -251,11 +267,33 @@ export function PermissionGroupEditor({
                       {t(permissionResourceTitleKey(bucket.resource))}
                     </Typography.Text>
                     <Space direction="vertical" size={6} style={{ width: "100%", marginTop: 6 }}>
-                      {bucket.items.map((item) => (
-                        <Checkbox key={item.code} value={item.code} style={{ marginInlineStart: 0, alignItems: "flex-start" }}>
-                          <PermissionLabel code={item.code} />
-                        </Checkbox>
-                      ))}
+                      {bucket.items.map((item) => {
+                        const hint = locked.has(item.code) ? IMPLIED_LOCK_HINT[item.code] : undefined;
+                        return (
+                          <div key={item.code}>
+                            <Checkbox
+                              value={item.code}
+                              disabled={locked.has(item.code)}
+                              style={{ marginInlineStart: 0, alignItems: "flex-start" }}
+                            >
+                              <PermissionLabel code={item.code} />
+                            </Checkbox>
+                            {hint ? (
+                              <Typography.Text
+                                type="secondary"
+                                style={{
+                                  display: "block",
+                                  marginInlineStart: 24,
+                                  fontSize: ds.fontSize.caption,
+                                  lineHeight: 1.4,
+                                }}
+                              >
+                                {t(hint)}
+                              </Typography.Text>
+                            ) : null}
+                          </div>
+                        );
+                      })}
                     </Space>
                   </div>
                 ))
