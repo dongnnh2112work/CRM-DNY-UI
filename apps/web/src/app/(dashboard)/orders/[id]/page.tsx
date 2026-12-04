@@ -64,6 +64,7 @@ import {
   firstUsableLabel,
   resolveCatalogEntity,
   useOrderFormCatalogs,
+  usePickableUsers,
   withCurrentSelectOption,
 } from "@/lib/order-form-catalogs";
 import { unwrapList } from "@/lib/http/paging";
@@ -233,7 +234,7 @@ function OrderDetailPage() {
   const { upsertOrder, orders, isContractTaken } = useOrders();
   const { refreshInbox } = useNotifications();
   const { users } = useUsers();
-  const activeUsers = users.filter((u) => u.status === "active");
+  const activeUsers = usePickableUsers(users);
   const { stageOptions } = useOrderStatusConfig();
   const { getByOrderId, upsertPayment } = usePayments();
   const { mergeExpensesForOrder } = useExpenses();
@@ -867,7 +868,7 @@ function OrderDetailPage() {
           </Descriptions.Item>
           <Descriptions.Item label={t("order.listPriceVnd")}>{formatVndDisplay(order.value)}</Descriptions.Item>
           <Descriptions.Item label={t("order.commissionSplit")}>
-            <CommissionMembersSummary members={orderMembersForForm(order)} users={users} />
+            <CommissionMembersSummary members={orderMembersForForm(order)} users={activeUsers} />
           </Descriptions.Item>
           <Descriptions.Item label={t("common.zaloGroup")}>
             {order.zaloGroupUrl ? (
@@ -992,13 +993,13 @@ function OrderDetailPage() {
               name: order.serviceName,
             });
             const assigned = canAssignPeople
-              ? resolveCatalogEntity(users, values.assignedUserId, {
+              ? resolveCatalogEntity(activeUsers, values.assignedUserId, {
                   id: order.assignedUserId,
                   name: order.assignedUserName,
                 })
               : { id: order.assignedUserId, name: order.assignedUserName ?? "" };
             const submitter = canAssignPeople
-              ? resolveCatalogEntity(users, values.submitterId, {
+              ? resolveCatalogEntity(activeUsers, values.submitterId, {
                   id: order.submitterId,
                   name: order.submitterName,
                 })
@@ -1381,7 +1382,7 @@ function OrderDetailPage() {
               optionFilterProp="label"
               loading={catalogs.usersLoading}
               options={withCurrentSelectOption(
-                activeUsers.map((u) => ({ value: u.id, label: `${u.name} (${u.role})` })),
+                activeUsers.map((u) => ({ value: u.id, label: u.role ? `${u.name} (${u.role})` : u.name })),
                 {
                   value: order.submitterId,
                   label: firstUsableLabel(order.submitterName, lookupUserName(order.submitterId)),
