@@ -21,6 +21,7 @@ import {
   getPayrollScope,
   mayRenderPayrollSlip,
   payrollSlipActor,
+  payrollTotalThu,
   type PayrollLine,
 } from "@/lib/payroll";
 import { canLoadScope, isListSliceSettled } from "@/lib/route-data-scopes";
@@ -127,6 +128,7 @@ function PayrollStaffPageContent() {
         : undefined;
   const lines = staffRow?.lines ?? [];
   const total = staffRow?.total ?? 0;
+  const totalThu = payrollTotalThu(lines);
   const listHref = `/payroll?month=${month}`;
 
   const setMonth = (next: string) => {
@@ -283,7 +285,12 @@ function PayrollStaffPageContent() {
       />
       {lines.length > 0 ? (
         <div style={{ padding: "0 16px 16px", textAlign: "right", fontWeight: 600 }}>
-          {t("payroll.total")}: <MoneyCell value={total} />
+          <div>
+            {t("payroll.totalThu")}: <MoneyCell value={totalThu} />
+          </div>
+          <div>
+            {t("payroll.total")}: <MoneyCell value={total} />
+          </div>
         </div>
       ) : (
         <div style={{ padding: "0 16px 16px" }}>
