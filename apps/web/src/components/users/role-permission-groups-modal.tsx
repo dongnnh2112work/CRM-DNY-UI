@@ -10,6 +10,7 @@ import { RoleCreateModal } from "@/components/users/role-create-modal";
 import { ALL_PERMISSION_CODES, permissionTitle } from "@/lib/permission-catalog";
 import { canReplaceRoleGroups } from "@/lib/permission-consistency";
 import { ds } from "@/lib/design-tokens";
+import { ApiError } from "@/lib/http/errors";
 import { fetchAllPages, unwrapList, type PageResult } from "@/lib/http/paging";
 import { apiErrorMessage } from "@/lib/http/message";
 import { PERMISSION } from "@/lib/rbac";
@@ -18,6 +19,7 @@ import { useT } from "@/lib/use-t";
 import { useUsers } from "@/lib/users-store";
 import {
   identityAdminApi,
+  isSystemRoleCode,
   type IdentityPermission,
   type IdentityPermissionGroup,
   type IdentityRole,
@@ -71,7 +73,7 @@ export function RolePermissionGroupsAdmin({
   embedded?: boolean;
 }) {
   const t = useT();
-  const { message } = App.useApp();
+  const { message, modal } = App.useApp();
   const { can, user, refreshMe } = useSession();
   const { updateUser } = useUsers();
   const canManageRoles = can(PERMISSION.roleManage);
@@ -80,6 +82,7 @@ export function RolePermissionGroupsAdmin({
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [roleDeleting, setRoleDeleting] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [roles, setRoles] = useState<IdentityRole[]>([]);
   const [groups, setGroups] = useState<IdentityPermissionGroup[]>([]);
@@ -414,6 +417,94 @@ export function RolePermissionGroupsAdmin({
     }
   };
 
+  const deleteRoleNow = async (role: IdentityRole) => {
+    const label = role.name || role.code;
+    setRoleDeleting(true);
+    try {
+      await identityAdminApi.deleteRole(role.id);
+      const rest = rolesRef.current.filter((item) => item.id !== role.id);
+      setRoles(rest);
+      setRoleId(rest[0]?.id ?? null);
+      message.success(t("user.roleDeleted", { name: label }));
+    } catch (err) {
+      if (err instanceof ApiError && err.statusCode === 409) {
+        message.error(t("user.roleDeleteInUse", { name: label }));
+      } else if (err instanceof ApiError && err.statusCode === 400) {
+        message.error(t("user.roleDeleteSystem"));
+      } else {
+        message.error(apiErrorMessage(err, t("user.roleDeleteFailed")));
+      }
+    } finally {
+      setRoleDeleting(false);
+    }
+  };
+
+  /** Custom roles only. A role that users still hold is blocked: move them to another role first. */
+  const onDeleteRole = async () => {
+    if (!selected || !canManageRoles || isSystemRoleCode(selected.code)) return;
+    const role = selected;
+    const label = role.name || role.code;
+    let holders: IdentityUser[] = [];
+    if (canManageUsers) {
+      setRoleDeleting(true);
+      try {
+        const all = await loadUsersWithRoles();
+        holders = all.filter((item) =>
+          (item.roleCodes ?? []).some((code) => code.toUpperCase() === role.code.toUpperCase()),
+        );
+      } catch {
+        // Backend still refuses with 409 if anyone holds the role.
+      } finally {
+        setRoleDeleting(false);
+      }
+    }
+    if (holders.length) {
+      const shown = holders.slice(0, 10);
+      modal.warning({
+        title: t("user.roleDeleteBlockedTitle", { name: label }),
+        content: (
+          <div>
+            <Typography.Paragraph>
+              {t("user.roleDeleteBlockedBody", { count: String(holders.length) })}
+            </Typography.Paragraph>
+            <ul style={{ paddingInlineStart: 20, margin: 0 }}>
+              {shown.map((item) => (
+                <li key={item.id}>
+                  {item.displayName || item.email}
+                  {item.displayName && item.email ? (
+                    <Typography.Text type="secondary"> ({item.email})</Typography.Text>
+                  ) : null}
+                </li>
+              ))}
+            </ul>
+            {holders.length > shown.length ? (
+              <Typography.Text type="secondary">
+                {t("user.reassignMoreUsers", { count: String(holders.length - shown.length) })}
+              </Typography.Text>
+            ) : null}
+          </div>
+        ),
+        okText: t("common.close"),
+      });
+      return;
+    }
+    modal.confirm({
+      title: t("user.deleteRoleTitle", { name: label }),
+      content: t("user.deleteRoleBody"),
+      okText: t("common.delete"),
+      okButtonProps: { danger: true },
+      cancelText: t("common.cancel"),
+      onOk: () => deleteRoleNow(role),
+    });
+  };
+
+  const deleteRoleButton =
+    canManageRoles && selected && !isSystemRoleCode(selected.code) ? (
+      <Button danger loading={roleDeleting} disabled={loading || saving} onClick={() => void onDeleteRole()}>
+        {t("user.deleteRole")}
+      </Button>
+    ) : null;
+
   const allowed = canManageRoles || canManageGroups;
 
   const createGroupButton = canManageGroups ? (
@@ -487,17 +578,20 @@ export function RolePermissionGroupsAdmin({
               <Alert type="warning" showIcon style={{ marginBottom: 12 }} title={t("user.roleGroupsUnknown")} />
             ) : null}
 
-            <Select
-              style={{ width: "100%", marginBottom: 16 }}
-              placeholder={t("user.selectRole")}
-              value={roleId ?? undefined}
-              options={roles.map((r) => ({
-                value: r.id,
-                label: `${r.name || r.code} (${r.code})`,
-              }))}
-              onChange={(id) => setRoleId(id)}
-              disabled={loading}
-            />
+            <div style={{ display: "flex", gap: 8, marginBottom: 16 }}>
+              <Select
+                style={{ flex: 1, minWidth: 0 }}
+                placeholder={t("user.selectRole")}
+                value={roleId ?? undefined}
+                options={roles.map((r) => ({
+                  value: r.id,
+                  label: `${r.name || r.code} (${r.code})`,
+                }))}
+                onChange={(id) => setRoleId(id)}
+                disabled={loading}
+              />
+              {deleteRoleButton}
+            </div>
 
             {!loading && orderViewFrom.length > 0 ? (
               <Alert

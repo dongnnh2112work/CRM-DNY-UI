@@ -50,6 +50,14 @@ export type IdentityRole = {
   permissionGroups?: IdentityPermissionGroup[];
 };
 
+/** Built-in roles. The backend refuses to delete them (DELETE /roles/:id → 400). */
+export const SYSTEM_ROLE_CODES = ["SUPER_ADMIN", "ADMIN", "USER"] as const;
+
+export function isSystemRoleCode(code?: string | null): boolean {
+  const upper = code?.trim().toUpperCase();
+  return Boolean(upper && (SYSTEM_ROLE_CODES as readonly string[]).includes(upper));
+}
+
 export const APPROVAL_ROLE_CODES = [
   "SALES",
   "MANAGER",
@@ -118,6 +126,11 @@ export const identityAdminApi = {
 
   createRole(body: { code: string; name: string }) {
     return apiRequest<IdentityRole>("/roles", { method: "POST", body: JSON.stringify(body) });
+  },
+
+  /** 204. 400 for a built-in role, 409 while any user still holds the role. */
+  deleteRole(id: string) {
+    return apiRequest<void>(`/roles/${id}`, { method: "DELETE" });
   },
 
   setRolePermissionGroups(id: string, permissionGroupCodes: string[]) {
