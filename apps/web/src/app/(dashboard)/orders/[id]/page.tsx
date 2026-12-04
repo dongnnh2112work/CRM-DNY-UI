@@ -42,7 +42,18 @@ import {
 import { ds } from "@/lib/design-tokens";
 import { isOrderDiscussionDeepLink, resolveOrderDetailTab } from "@/lib/order-detail-tab";
 import { allocatePaymentShare, contractMoneyView, nextSiblingDossierNumber, siblingOrders } from "@/lib/order-group";
-import { commissionIssue, commissionPercentOrNull, moneyAmountIssue, signedVndInputProps } from "@/lib/input-validators";
+import { moneyAmountIssue, signedVndInputProps } from "@/lib/input-validators";
+import {
+  commissionMembersIssue,
+  effectiveCommissionMembers,
+  followAssigneeInMembers,
+  sameCommissionMembers,
+} from "@/lib/commission-members";
+import {
+  CommissionMembersField,
+  CommissionMembersSummary,
+  commissionIssueMessageKey,
+} from "@/components/orders/commission-members-field";
 import { countLabel } from "@/lib/count-label";
 import { runExclusive } from "@/lib/save-lock";
 import { useOrders } from "@/lib/orders-store";
@@ -82,7 +93,7 @@ import {
 import { useOrderStatusConfig } from "@/lib/order-status-store";
 import { usePayments } from "@/lib/payments-store";
 import { useServices } from "@/lib/services-store";
-import type { Order, OrderStage } from "@/lib/types";
+import type { CommissionMember, Order, OrderStage } from "@/lib/types";
 import { allowMutation, canSeeMenuPage, hasPermission, PERMISSION } from "@/lib/rbac";
 import { useSession } from "@/lib/session/session-provider";
 import { useUsers } from "@/lib/users-store";
@@ -207,6 +218,7 @@ function OrderDetailPage() {
   const canChangeStage = allowMutation(sessionUser, PERMISSION.orderChangeStage);
   const canCreateVat = allowMutation(sessionUser, PERMISSION.vatCreate);
   const canAssignPeople = allowMutation(sessionUser, PERMISSION.orderAssign);
+  const canEditCommission = allowMutation(sessionUser, PERMISSION.commissionEdit);
   const canUpdateContract = allowMutation(sessionUser, PERMISSION.contractUpdate);
   const canViewContract = !sessionUser || hasPermission(sessionUser, PERMISSION.contractView);
   const canOpenPayments = canSeeMenuPage({ page: "payments", apiUser: sessionUser, matrix: null });
@@ -298,7 +310,7 @@ function OrderDetailPage() {
       customerId: order.customerId,
       serviceId: order.serviceId,
       value: order.value,
-      commissionPercent: order.commissionPercent,
+      commissionMembers: orderMembersForForm(order),
       assignedUserId: order.assignedUserId,
       submitterId: order.submitterId,
       deadline: order.deadline ? dayjs(order.deadline) : null,
@@ -556,7 +568,7 @@ function OrderDetailPage() {
     addServiceForm.setFieldsValue({
       assignedUserId: order.assignedUserId,
       submitterId: order.submitterId,
-      commissionPercent: order.commissionPercent,
+      commissionMembers: orderMembersForForm(order),
     });
     setAddServiceOpen(true);
   };
@@ -567,7 +579,7 @@ function OrderDetailPage() {
     deadline?: unknown;
     assignedUserId?: string;
     submitterId?: string;
-    commissionPercent?: number | string;
+    commissionMembers?: CommissionMember[];
   }) => {
     const service = resolveCatalogEntity(services, values.serviceId);
     const assigned = canAssignPeople
@@ -588,12 +600,13 @@ function OrderDetailPage() {
       message.error(valueIssue === "negative" ? t("order.valueNegative") : t("order.valuePositive"));
       return;
     }
-    const commissionProblem = commissionIssue(values.commissionPercent);
-    if (commissionProblem) {
-      message.error(commissionProblem === "range" ? t("order.commissionRange") : t("order.commissionInvalid"));
+    // Không có quyền: không gửi — BE mặc định người phụ trách là Pháp lý 5%.
+    const membersForAdd = canEditCommission ? values.commissionMembers : undefined;
+    const addMembersProblem = membersForAdd ? commissionMembersIssue(membersForAdd) : null;
+    if (addMembersProblem) {
+      message.error(t(commissionIssueMessageKey(addMembersProblem)));
       return;
     }
-    const formCommissionForAdd = commissionPercentOrNull(values.commissionPercent);
     if (!service || !assigned || !submitter || !Number.isFinite(value)) {
       message.error(t("common.requiredMissing"));
       return;
@@ -620,7 +633,6 @@ function OrderDetailPage() {
 
       const orderNumber = nextSiblingDossierNumber(siblings);
       const vatRate = order.needsVat ? 10 : 0;
-      const formCommission = formCommissionForAdd ?? undefined;
       const apiOrder = await ordersApi.create(
         mapUiOrderToCreateApi({
           orderNumber,
@@ -632,7 +644,7 @@ function OrderDetailPage() {
           submitterUserId: submitter.id,
           vatRate,
           stage: "new",
-          commissionPercent: formCommission,
+          commissionMembers: membersForAdd,
         }),
       );
       const mapped = mapApiOrderToUi(apiOrder, {
@@ -646,7 +658,7 @@ function OrderDetailPage() {
       const created = {
         ...mapped,
         contractId,
-        commissionPercent: mapped.commissionPercent ?? formCommission,
+        commissionMembers: mapped.commissionMembers ?? membersForAdd,
         zaloGroupUrl: order.zaloGroupUrl,
         needsVat: order.needsVat,
       };
@@ -854,8 +866,8 @@ function OrderDetailPage() {
             {serviceDisplayName(order, services)}
           </Descriptions.Item>
           <Descriptions.Item label={t("order.listPriceVnd")}>{formatVndDisplay(order.value)}</Descriptions.Item>
-          <Descriptions.Item label={t("order.commissionPercent")}>
-            {order.commissionPercent != null ? `${order.commissionPercent}%` : t("payroll.commissionMissing")}
+          <Descriptions.Item label={t("order.commissionSplit")}>
+            <CommissionMembersSummary members={orderMembersForForm(order)} users={users} />
           </Descriptions.Item>
           <Descriptions.Item label={t("common.zaloGroup")}>
             {order.zaloGroupUrl ? (
@@ -966,7 +978,7 @@ function OrderDetailPage() {
           layout="vertical"
           scrollToFirstError
           onFinishFailed={({ errorFields }) => {
-            const commissionError = errorFields.find((field) => field.name.includes("commissionPercent"))?.errors[0];
+            const commissionError = errorFields.find((field) => field.name.includes("commissionMembers"))?.errors[0];
             if (commissionError) message.error(commissionError);
           }}
           onFinish={async (values) => {
@@ -1014,27 +1026,34 @@ function OrderDetailPage() {
               message.error(valueIssue === "negative" ? t("order.valueNegative") : t("order.valuePositive"));
               return;
             }
-            const commissionProblem = commissionIssue(values.commissionPercent);
-            if (commissionProblem) {
-              message.error(
-                commissionProblem === "range" ? t("order.commissionRange") : t("order.commissionInvalid"),
-              );
+            const previousMembers = orderMembersForForm(order);
+            const formMembers = canEditCommission
+              ? (values.commissionMembers as CommissionMember[] | undefined)
+              : undefined;
+            const membersChanged = Boolean(formMembers) && !sameCommissionMembers(formMembers, previousMembers);
+            const membersProblem = membersChanged ? commissionMembersIssue(formMembers) : null;
+            if (membersProblem) {
+              message.error(t(commissionIssueMessageKey(membersProblem)));
               return;
             }
+            const assigneeChanging = canAssignPeople && assigned.id !== order.assignedUserId;
             const vatRate = values.needsVat ? 10 : 0;
-            const formCommission = commissionPercentOrNull(values.commissionPercent);
             const deadline = toStorageDate(values.deadline) ?? null;
             const zaloGroupUrl =
               typeof values.zaloGroupUrl === "string" ? values.zaloGroupUrl.trim() || null : null;
             setSaving(true);
             try {
+              // Gửi danh sách mới thì đổi người phụ trách trước, để BE không tự chuyển phần Pháp lý sau đó.
+              if (assigneeChanging && membersChanged) {
+                await ordersApi.assign(order.id, assigned.id);
+              }
               await ordersApi.update(
                 order.id,
                 mapUiOrderToUpdateApi({
                   value,
                   vatRate,
                   notes: values.notes,
-                  commissionPercent: formCommission,
+                  commissionMembers: membersChanged ? formMembers : undefined,
                   customerId: customer.id,
                   serviceId: service.id,
                   submitterUserId: canAssignPeople ? submitter.id : order.submitterId,
@@ -1042,8 +1061,8 @@ function OrderDetailPage() {
                   zaloGroupUrl,
                 }),
               );
-              if (canAssignPeople && assigned.id !== order.assignedUserId) {
-                await ordersApi.assign(order.id, assigned.id);
+              if (assigneeChanging) {
+                if (!membersChanged) await ordersApi.assign(order.id, assigned.id);
                 if (assigned.id !== sessionUser?.id) refreshInbox();
               }
               let contractPlan: ContractSyncPlan = canUpdateContract
@@ -1095,7 +1114,11 @@ function OrderDetailPage() {
                 serviceId: service.id,
                 serviceName: service.name || order.serviceName,
                 value,
-                commissionPercent: formCommission ?? undefined,
+                commissionMembers: membersChanged
+                  ? formMembers
+                  : assigneeChanging
+                    ? followAssigneeInMembers(order.commissionMembers, order.assignedUserId, assigned.id)
+                    : order.commissionMembers,
                 assignedUserId: canAssignPeople ? assigned.id : order.assignedUserId,
                 assignedUserName: canAssignPeople
                   ? assigned.name || order.assignedUserName
@@ -1175,22 +1198,11 @@ function OrderDetailPage() {
           >
             <InputNumber {...signedVndInputProps} />
           </Form.Item>
-          <Form.Item
-            name="commissionPercent"
-            label={t("order.commissionPercent")}
-            extra={t("order.commissionPercentExtra")}
-            rules={[
-              {
-                validator: async (_, value) => {
-                  const issue = commissionIssue(value);
-                  if (!issue) return;
-                  throw new Error(issue === "range" ? t("order.commissionRange") : t("order.commissionInvalid"));
-                },
-              },
-            ]}
-          >
-            <InputNumber precision={2} addonAfter="%" style={{ width: "100%" }} />
-          </Form.Item>
+          <CommissionMembersField
+            canEdit={canEditCommission}
+            users={activeUsers}
+            readOnlyMembers={orderMembersForForm(order)}
+          />
           <Form.Item name="assignedUserId" label={t("common.owner")} rules={[{ required: true, message: t("order.selectOwner") }]}>
             <Select
               showSearch
@@ -1298,7 +1310,7 @@ function OrderDetailPage() {
           layout="vertical"
           scrollToFirstError
           onFinishFailed={({ errorFields }) => {
-            const commissionError = errorFields.find((field) => field.name.includes("commissionPercent"))?.errors[0];
+            const commissionError = errorFields.find((field) => field.name.includes("commissionMembers"))?.errors[0];
             if (commissionError) message.error(commissionError);
           }}
           onFinish={(values) => void addServiceToContract(values)}
@@ -1338,22 +1350,11 @@ function OrderDetailPage() {
           <Form.Item name="deadline" label={t("order.deadlineLabel")}>
             <DatePicker style={{ width: "100%" }} format={DISPLAY_DATE_FORMAT} />
           </Form.Item>
-          <Form.Item
-            name="commissionPercent"
-            label={t("order.commissionPercent")}
-            extra={t("order.commissionPercentExtra")}
-            rules={[
-              {
-                validator: async (_, value) => {
-                  const issue = commissionIssue(value);
-                  if (!issue) return;
-                  throw new Error(issue === "range" ? t("order.commissionRange") : t("order.commissionInvalid"));
-                },
-              },
-            ]}
-          >
-            <InputNumber precision={2} addonAfter="%" style={{ width: "100%" }} />
-          </Form.Item>
+          <CommissionMembersField
+            canEdit={canEditCommission}
+            users={activeUsers}
+            readOnlyMembers={orderMembersForForm(order)}
+          />
           <Form.Item name="assignedUserId" label={t("common.owner")} rules={[{ required: true, message: t("order.selectOwner") }]}>
             <Select
               showSearch
@@ -1416,4 +1417,12 @@ export default function OrderDetailRoute() {
       <OrderDetailPage />
     </Suspense>
   );
+}
+
+/** Danh sách hiện có của đơn; đơn cũ chưa có thì dựng từ người phụ trách + % cũ (trống → 5%). */
+function orderMembersForForm(order: Order): CommissionMember[] {
+  return effectiveCommissionMembers(order).map((m) => ({
+    ...m,
+    percent: m.percent ?? 5,
+  }));
 }

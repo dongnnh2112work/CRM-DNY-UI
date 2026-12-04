@@ -1,0 +1,125 @@
+import { describe, expect, it } from "vitest";
+import {
+  commissionMembersIssue,
+  effectiveCommissionMembers,
+  followAssigneeInMembers,
+  splitEvenly,
+  splitOrderCommission,
+} from "@/lib/commission-members";
+import { buildPayroll } from "@/lib/payroll";
+import type { CommissionMember, Order, PaymentRecord } from "@/lib/types";
+
+const members: CommissionMember[] = [
+  { userId: "fan", role: "FANPAGE", percent: 5 },
+  { userId: "legal-1", role: "LEGAL", percent: 10 },
+  { userId: "legal-2", role: "LEGAL", percent: 8 },
+];
+
+describe("splitOrderCommission (công thức anh Đức, đơn 10tr)", () => {
+  it("Fanpage 500k, G còn lại 9,4tr, Pháp lý 990k và 802k", () => {
+    const out = splitOrderCommission({ g: 10_000_000, members, fuel: 100_000 });
+    expect(out.fanpageAmount).toBe(500_000);
+    expect(out.remaining).toBe(9_400_000);
+    expect(out.shares.map((s) => [s.userId, s.commission, s.fuel, s.total])).toEqual([
+      ["fan", 500_000, 0, 500_000],
+      ["legal-1", 940_000, 50_000, 990_000],
+      ["legal-2", 752_000, 50_000, 802_000],
+    ]);
+  });
+
+  it("một Pháp lý nhận đủ 100k xăng xe; không có Fanpage thì không trừ", () => {
+    const out = splitOrderCommission({
+      g: 10_000_000,
+      members: [{ userId: "legal-1", role: "LEGAL", percent: 10 }],
+      fuel: 100_000,
+    });
+    expect(out.remaining).toBe(9_900_000);
+    expect(out.shares[0]).toMatchObject({ commission: 990_000, fuel: 100_000, total: 1_090_000 });
+  });
+
+  it("tháng không trả xăng xe thì G còn lại chỉ trừ Fanpage", () => {
+    const out = splitOrderCommission({ g: 2_000_000, members, fuel: 0 });
+    expect(out.remaining).toBe(1_900_000);
+    expect(out.shares[1].total).toBe(190_000);
+  });
+
+  it("chia xăng xe lẻ không mất đồng nào", () => {
+    expect(splitEvenly(100_000, 3)).toEqual([33_334, 33_333, 33_333]);
+  });
+});
+
+describe("buildPayroll với nhiều người hưởng", () => {
+  const order: Order = {
+    id: "o1",
+    orderNumber: "DNY-1",
+    customerId: "c",
+    customerName: "Khách",
+    serviceId: "s",
+    serviceName: "Dịch vụ",
+    stage: "processing",
+    channel: "direct",
+    value: 10_000_000,
+    assignedUserId: "legal-1",
+    assignedUserName: "Pháp lý 1",
+    submitterId: "legal-1",
+    submitterName: "Pháp lý 1",
+    attachments: [],
+    licenseAttachments: [],
+    approvalStatus: "none",
+    approvalHistory: [],
+    createdAt: "2026-11-01",
+    month: "2026-11",
+    needsVat: false,
+    commissionMembers: members,
+  } as Order;
+  const payment = {
+    id: "p1",
+    orderId: "o1",
+    orderNumber: "DNY-1",
+    customerName: "Khách",
+    totalAmount: 10_000_000,
+    paidAmount: 10_000_000,
+    status: "paid",
+    installments: [
+      { id: "i1", amount: 6_000_000, dueDate: "2026-11-05", paidDate: "2026-11-05", status: "paid" },
+      { id: "i2", amount: 4_000_000, dueDate: "2026-12-05", paidDate: "2026-12-05", status: "paid" },
+    ],
+  } as unknown as PaymentRecord;
+
+  it("xăng xe chỉ trả ở tháng đầu có thu; mỗi người một dòng", () => {
+    const nov = buildPayroll([order], [payment], [], "2026-11");
+    const byUser = new Map(nov.map((s) => [s.userId, s]));
+    // G tháng 11 = 6tr: Fanpage 300k; G còn lại = 6tr − 300k − 100k = 5,6tr
+    expect(byUser.get("fan")?.total).toBe(300_000);
+    expect(byUser.get("legal-1")?.total).toBe(560_000 + 50_000);
+    expect(byUser.get("legal-2")?.total).toBe(448_000 + 50_000);
+
+    const dec = buildPayroll([order], [payment], [], "2026-12");
+    const decByUser = new Map(dec.map((s) => [s.userId, s]));
+    // G tháng 12 = 4tr: Fanpage 200k; G còn lại = 3,8tr, không xăng xe
+    expect(decByUser.get("legal-1")?.total).toBe(380_000);
+    expect(decByUser.get("legal-1")?.lines[0].fuel).toBe(0);
+  });
+});
+
+describe("helpers", () => {
+  it("đơn cũ không có danh sách: người phụ trách là Pháp lý với % cũ", () => {
+    expect(
+      effectiveCommissionMembers({ assignedUserId: "u", assignedUserName: "U", commissionPercent: 7 }),
+    ).toEqual([{ userId: "u", userName: "U", role: "LEGAL", percent: 7 }]);
+  });
+
+  it("kiểm tra danh sách", () => {
+    expect(commissionMembersIssue(members)).toBeNull();
+    expect(commissionMembersIssue([members[0]])).toBe("legalRequired");
+    expect(commissionMembersIssue([members[0], { ...members[0], userId: "fan2" }, members[1]])).toBe("fanpageMaxOne");
+    expect(commissionMembersIssue([members[1], members[1]])).toBe("duplicate");
+    expect(commissionMembersIssue([{ ...members[1], percent: 120 }])).toBe("percentRange");
+  });
+
+  it("đổi người phụ trách kéo theo phần Pháp lý mặc định", () => {
+    const one: CommissionMember[] = [{ userId: "a", role: "LEGAL", percent: 5 }];
+    expect(followAssigneeInMembers(one, "a", "b")?.[0].userId).toBe("b");
+    expect(followAssigneeInMembers(members, "legal-1", "b")).toBe(members);
+  });
+});

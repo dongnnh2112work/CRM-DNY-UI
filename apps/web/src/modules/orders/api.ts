@@ -33,6 +33,8 @@ export type ApiOrder = {
   notes: string | null;
   /** % hoa hồng NV phụ trách — number hoặc decimal string */
   commissionPercent?: string | number | null;
+  /** Người hưởng hoa hồng (BE 2026-12-04). percent là decimal string. */
+  commissionMembers?: ApiCommissionMember[] | null;
   /** YYYY-MM-DD hoặc ISO datetime; null khi đã xóa */
   deadline?: string | null;
   zaloGroupUrl?: string | null;
@@ -103,8 +105,23 @@ export type CreateOrderBody = {
   currency?: string;
   stage?: string;
   notes?: string;
-  /** % hoa hồng NV phụ trách (`assignedUserId`); null = chưa nhập */
+  /** % hoa hồng NV phụ trách (`assignedUserId`); null = chưa nhập. Cần commission.edit. */
   commissionPercent?: number | null;
+  /** Cần commission.edit. Bỏ trống: người phụ trách là Pháp lý 5%. */
+  commissionMembers?: CommissionMemberBody[];
+};
+
+export type ApiCommissionMember = {
+  userId: string;
+  userName?: string | null;
+  role: string;
+  percent: string | number;
+};
+
+export type CommissionMemberBody = {
+  userId: string;
+  role: "FANPAGE" | "LEGAL";
+  percent: number;
 };
 
 /** Khớp UpdateOrderDto trên Swagger — không gửi field ngoài whitelist. */
@@ -118,8 +135,10 @@ export type UpdateOrderBody = {
   notes?: string | null;
   channel?: string;
   reviewerUserId?: string | null;
-  /** null = xóa % đã lưu */
+  /** null = xóa % đã lưu. Cần commission.edit. */
   commissionPercent?: number | null;
+  /** Thay cả danh sách. Cần commission.edit. */
+  commissionMembers?: CommissionMemberBody[];
   customerId?: string;
   serviceId?: string;
   submitterUserId?: string;

@@ -167,6 +167,7 @@ function mergeOrderLocal(remote: Order, local?: Order): Order {
     ...remote,
     // Prefer BE once persisted; local only fills when API still returns null/missing.
     commissionPercent: remote.commissionPercent ?? local.commissionPercent,
+    commissionMembers: remote.commissionMembers ?? local.commissionMembers,
     contractNumber: contractNumberLabel(remote.contractNumber) ?? contractNumberLabel(local.contractNumber),
     zaloGroupUrl: remote.zaloGroupUrl ?? local.zaloGroupUrl,
     deadline: remote.deadline ?? local.deadline,
