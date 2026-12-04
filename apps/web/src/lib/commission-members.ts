@@ -112,7 +112,7 @@ export type CommissionShare = {
   userName?: string;
   role: CommissionRole;
   percent: number | null;
-  /** Cơ sở tính %: G cho Fanpage, G còn lại cho Pháp lý. */
+  /** Cơ sở tính %: giá trị đơn cho Fanpage, G còn lại cho Pháp lý. */
   base: number;
   /** Phần hoa hồng theo % (null khi thiếu %). */
   commission: number | null;
@@ -124,27 +124,32 @@ export type CommissionShare = {
 
 /**
  * Chia hoa hồng một đơn trong một tháng, theo thứ tự:
- * 1. Fanpage = G × fanpage%
+ * 1. Fanpage = giá trị đơn × fanpage%, trả một lần (tháng đầu có thu, cùng tháng xăng xe)
  * 2. Xăng xe (nếu tháng này trả) chia đều cho Pháp lý
- * 3. G còn lại = G − Fanpage − xăng xe
+ * 3. G còn lại = G − Fanpage (nếu trả tháng này) − xăng xe, với G = thu − chi trong tháng
  * 4. Mỗi Pháp lý = G còn lại × % riêng + phần xăng xe
  * Số âm giữ nguyên (hoàn tiền / chi lớn hơn thu).
  */
 export function splitOrderCommission(input: {
   g: number;
+  /** Giá trị đơn (trước VAT): cơ sở tính Fanpage. */
+  orderValue: number;
   members: { userId: string; userName?: string; role: CommissionRole; percent: number | null }[];
   fuel: number;
+  /** Tháng này có trả Fanpage không (tháng đầu đơn có thu). */
+  payFanpage: boolean;
 }): { fanpageAmount: number; fuel: number; remaining: number; shares: CommissionShare[] } {
-  const fanpage = input.members.find((m) => m.role === "FANPAGE");
+  const fanpage = input.payFanpage ? input.members.find((m) => m.role === "FANPAGE") : undefined;
   const legal = input.members.filter((m) => m.role === "LEGAL");
   const fuel = legal.length > 0 ? input.fuel : 0;
-  const fanpageAmount = fanpage?.percent != null ? Math.round((fanpage.percent / 100) * input.g) : 0;
+  const fanpageAmount =
+    fanpage?.percent != null ? Math.round((fanpage.percent / 100) * input.orderValue) : 0;
   const remaining = input.g - fanpageAmount - fuel;
   const fuelShares = splitEvenly(fuel, legal.length);
   const shares: CommissionShare[] = [];
   if (fanpage) {
     const commission = fanpage.percent != null ? fanpageAmount : null;
-    shares.push({ ...fanpage, base: input.g, commission, fuel: 0, total: commission });
+    shares.push({ ...fanpage, base: input.orderValue, commission, fuel: 0, total: commission });
   }
   legal.forEach((m, i) => {
     const commission = m.percent != null ? Math.round((m.percent / 100) * remaining) : null;

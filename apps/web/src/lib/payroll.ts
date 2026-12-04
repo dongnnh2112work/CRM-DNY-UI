@@ -82,7 +82,7 @@ export type PayrollLine = {
   /** null khi đơn chưa nhập %. Không dùng 0 im lặng. */
   commissionPercent: number | null;
   commissionMissing: boolean;
-  /** Cơ sở tính %: G (Fanpage) hoặc G còn lại = G − Fanpage − xăng xe (Pháp lý). */
+  /** Cơ sở tính %: giá trị đơn (Fanpage) hoặc G còn lại = G − Fanpage − xăng xe (Pháp lý). */
   base: number;
   /** Phần theo %; null khi thiếu %. */
   commission: number | null;
@@ -179,11 +179,19 @@ export function buildPayroll(
       expByOrder.get(order.id) ?? [],
     );
     const row = cashflowForMonth(flow, month);
-    const fuel = fuelMonth(flow) === month ? FUEL_ALLOWANCE_PER_ORDER : 0;
-    if (row.thu === 0 && row.chi === 0 && fuel === 0) continue;
+    // Xăng xe và Fanpage (theo giá trị đơn) trả một lần, vào tháng đầu đơn có thu.
+    const firstPaidMonth = fuelMonth(flow) === month;
+    const fuel = firstPaidMonth ? FUEL_ALLOWANCE_PER_ORDER : 0;
+    if (row.thu === 0 && row.chi === 0 && !firstPaidMonth) continue;
 
     const net = row.thu - row.chi;
-    const split = splitOrderCommission({ g: net, members: effectiveCommissionMembers(order), fuel });
+    const split = splitOrderCommission({
+      g: net,
+      orderValue: order.value,
+      members: effectiveCommissionMembers(order),
+      fuel,
+      payFanpage: firstPaidMonth,
+    });
 
     for (const share of split.shares) {
       const line: PayrollLine = {
