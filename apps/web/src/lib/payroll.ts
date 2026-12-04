@@ -235,3 +235,12 @@ export function buildPayroll(
 
   return [...byStaff.values()].sort((a, b) => a.userName.localeCompare(b.userName, "vi"));
 }
+
+/** Tổng thu trong tháng của các đơn người này được tính lương (mỗi đơn một lần dù có 2 vai trò). */
+export function payrollTotalThu(lines: PayrollLine[]): number {
+  const byOrder = new Map<string, number>();
+  for (const line of lines) byOrder.set(line.orderId, line.thu);
+  let sum = 0;
+  for (const thu of byOrder.values()) sum += thu;
+  return sum;
+}
