@@ -1,0 +1,161 @@
+import { normalizeCommissionPercent } from "@/lib/order-helpers";
+import type { CommissionMember, CommissionRole, Order } from "@/lib/types";
+
+/** % mặc định khi gán người vào đơn. */
+export const DEFAULT_COMMISSION_PERCENT = 5;
+/** Hỗ trợ xăng xe cho Chuyên viên Pháp lý, mỗi đơn một lần. */
+export const FUEL_ALLOWANCE_PER_ORDER = 100_000;
+
+type RawMember = {
+  userId?: string | null;
+  userName?: string | null;
+  role?: string | null;
+  percent?: string | number | null;
+};
+
+export function mapCommissionMembers(raw: RawMember[] | null | undefined): CommissionMember[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const out: CommissionMember[] = [];
+  for (const m of raw) {
+    if (!m?.userId) continue;
+    const role: CommissionRole | null = m.role === "FANPAGE" ? "FANPAGE" : m.role === "LEGAL" ? "LEGAL" : null;
+    if (!role) continue;
+    out.push({
+      userId: m.userId,
+      userName: m.userName?.trim() || undefined,
+      role,
+      percent: normalizeCommissionPercent(m.percent) ?? DEFAULT_COMMISSION_PERCENT,
+    });
+  }
+  return out;
+}
+
+/**
+ * Danh sách dùng để tính lương. Đơn chưa có danh sách (dữ liệu cũ / mock):
+ * người phụ trách là Pháp lý với % cũ, trống thì null (hiện "chưa nhập %").
+ */
+export function effectiveCommissionMembers(
+  order: Pick<Order, "assignedUserId" | "assignedUserName" | "commissionPercent" | "commissionMembers">,
+): { userId: string; userName?: string; role: CommissionRole; percent: number | null }[] {
+  if (order.commissionMembers?.some((m) => m.role === "LEGAL")) return order.commissionMembers;
+  const fanpage = (order.commissionMembers ?? []).filter((m) => m.role === "FANPAGE");
+  const percent = order.commissionPercent;
+  return [
+    ...fanpage,
+    {
+      userId: order.assignedUserId,
+      userName: order.assignedUserName,
+      role: "LEGAL" as const,
+      percent: typeof percent === "number" && Number.isFinite(percent) ? percent : null,
+    },
+  ];
+}
+
+/** Danh sách mặc định cho form: người phụ trách là Pháp lý 5%. */
+export function defaultCommissionMembers(assignedUserId?: string): CommissionMember[] {
+  return assignedUserId
+    ? [{ userId: assignedUserId, role: "LEGAL", percent: DEFAULT_COMMISSION_PERCENT }]
+    : [];
+}
+
+export type CommissionMembersIssue = "legalRequired" | "fanpageMaxOne" | "duplicate" | "percentRange" | "userMissing";
+
+export function commissionMembersIssue(members: Partial<CommissionMember>[] | undefined): CommissionMembersIssue | null {
+  const list = members ?? [];
+  if (list.some((m) => !m.userId)) return "userMissing";
+  if (list.some((m) => typeof m.percent !== "number" || !Number.isFinite(m.percent) || m.percent < 0 || m.percent > 100)) {
+    return "percentRange";
+  }
+  if (list.filter((m) => m.role === "FANPAGE").length > 1) return "fanpageMaxOne";
+  if (!list.some((m) => m.role === "LEGAL")) return "legalRequired";
+  const keys = new Set(list.map((m) => `${m.role}:${m.userId}`));
+  if (keys.size !== list.length) return "duplicate";
+  return null;
+}
+
+export function sameCommissionMembers(a: CommissionMember[] | undefined, b: CommissionMember[] | undefined): boolean {
+  const key = (list: CommissionMember[] | undefined) =>
+    (list ?? [])
+      .map((m) => `${m.role}:${m.userId}:${m.percent}`)
+      .sort()
+      .join("|");
+  return key(a) === key(b);
+}
+
+/** Đổi người phụ trách trên form: nếu chỉ có 1 Pháp lý và đó là người cũ, chuyển sang người mới. */
+export function followAssigneeInMembers(
+  members: CommissionMember[] | undefined,
+  previousAssignee: string | undefined,
+  nextAssignee: string | undefined,
+): CommissionMember[] | undefined {
+  if (!members || !nextAssignee || previousAssignee === nextAssignee) return members;
+  const legal = members.filter((m) => m.role === "LEGAL");
+  if (legal.length !== 1 || legal[0].userId !== previousAssignee) return members;
+  return members.map((m) => (m === legal[0] ? { ...m, userId: nextAssignee, userName: undefined } : m));
+}
+
+/** Chia số nguyên `total` thành `n` phần gần đều (phần dư cho người đứng trước). */
+export function splitEvenly(total: number, n: number): number[] {
+  if (n <= 0) return [];
+  const base = Math.trunc(total / n);
+  let rest = total - base * n;
+  return Array.from({ length: n }, () => {
+    if (rest === 0) return base;
+    const step = rest > 0 ? 1 : -1;
+    rest -= step;
+    return base + step;
+  });
+}
+
+export type CommissionShare = {
+  userId: string;
+  userName?: string;
+  role: CommissionRole;
+  percent: number | null;
+  /** Cơ sở tính %: G cho Fanpage, G còn lại cho Pháp lý. */
+  base: number;
+  /** Phần hoa hồng theo % (null khi thiếu %). */
+  commission: number | null;
+  /** Phần xăng xe (chỉ Pháp lý, chỉ tháng trả xăng xe). */
+  fuel: number;
+  /** commission + fuel; null khi thiếu %. */
+  total: number | null;
+};
+
+/**
+ * Chia hoa hồng một đơn trong một tháng, theo thứ tự:
+ * 1. Fanpage = G × fanpage%
+ * 2. Xăng xe (nếu tháng này trả) chia đều cho Pháp lý
+ * 3. G còn lại = G − Fanpage − xăng xe
+ * 4. Mỗi Pháp lý = G còn lại × % riêng + phần xăng xe
+ * Số âm giữ nguyên (hoàn tiền / chi lớn hơn thu).
+ */
+export function splitOrderCommission(input: {
+  g: number;
+  members: { userId: string; userName?: string; role: CommissionRole; percent: number | null }[];
+  fuel: number;
+}): { fanpageAmount: number; fuel: number; remaining: number; shares: CommissionShare[] } {
+  const fanpage = input.members.find((m) => m.role === "FANPAGE");
+  const legal = input.members.filter((m) => m.role === "LEGAL");
+  const fuel = legal.length > 0 ? input.fuel : 0;
+  const fanpageAmount = fanpage?.percent != null ? Math.round((fanpage.percent / 100) * input.g) : 0;
+  const remaining = input.g - fanpageAmount - fuel;
+  const fuelShares = splitEvenly(fuel, legal.length);
+  const shares: CommissionShare[] = [];
+  if (fanpage) {
+    const commission = fanpage.percent != null ? fanpageAmount : null;
+    shares.push({ ...fanpage, base: input.g, commission, fuel: 0, total: commission });
+  }
+  legal.forEach((m, i) => {
+    const commission = m.percent != null ? Math.round((m.percent / 100) * remaining) : null;
+    const fuelShare = fuelShares[i] ?? 0;
+    shares.push({
+      ...m,
+      base: remaining,
+      commission,
+      fuel: fuelShare,
+      total: commission == null ? null : commission + fuelShare,
+    });
+  });
+  return { fanpageAmount, fuel, remaining, shares };
+}

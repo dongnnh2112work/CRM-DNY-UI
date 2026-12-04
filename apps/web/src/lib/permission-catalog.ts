@@ -55,6 +55,7 @@ export const ALL_PERMISSION_CODES = [
   "expense.create",
   "expense.approve",
   "commission.view",
+  "commission.edit",
   "commission.calculate",
   "commission.approve",
   "commission.pay",

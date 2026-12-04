@@ -173,12 +173,36 @@ function PayrollStaffPageContent() {
         render: (v: number) => <MoneyCell value={v} />,
       },
       {
-        title: t("order.commissionPercent"),
+        title: t("payroll.role"),
+        dataIndex: "role",
+        align: "center",
+        render: (v: PayrollLine["role"]) => (v === "FANPAGE" ? t("payroll.roleFanpage") : t("payroll.roleLegal")),
+      },
+      {
+        title: t("payroll.base"),
+        dataIndex: "base",
+        align: "right",
+        render: (v: number) => <MoneyCell value={v} />,
+      },
+      {
+        title: "%",
         dataIndex: "commissionPercent",
         align: "center",
         sorter: (a, b) => (a.commissionPercent ?? -1) - (b.commissionPercent ?? -1),
         render: (_v: number | null, row) =>
           row.commissionMissing ? t("payroll.commissionMissing") : `${row.commissionPercent}%`,
+      },
+      {
+        title: t("payroll.commissionPart"),
+        dataIndex: "commission",
+        align: "right",
+        render: (v: number | null) => (v == null ? t("payroll.commissionMissing") : <MoneyCell value={v} />),
+      },
+      {
+        title: t("payroll.fuel"),
+        dataIndex: "fuel",
+        align: "right",
+        render: (v: number) => <MoneyCell value={v} />,
       },
       {
         title: t("payroll.salary"),
@@ -250,7 +274,7 @@ function PayrollStaffPageContent() {
         ) : null}
       </PageHeader>
       <DataTable<PayrollLine>
-        rowKey="orderId"
+        rowKey={(r) => `${r.orderId}:${r.role}`}
         columns={columns}
         dataSource={lines}
         columnManagerKey="payroll-detail"

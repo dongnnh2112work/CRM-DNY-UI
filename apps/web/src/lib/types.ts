@@ -276,8 +276,10 @@ export interface Order {
   ctvName?: string;
   /** Giá trị niêm yết — chỉnh được theo từng đơn */
   value: number;
-  /** % hoa hồng nhân viên phụ trách — lương tháng = % × (thu − chi) */
+  /** Cũ: % một người. Lương dùng `commissionMembers`; chỉ dùng khi đơn chưa có danh sách. */
   commissionPercent?: number;
+  /** Người hưởng hoa hồng: Fanpage (tối đa 1) + Chuyên viên Pháp lý (1+). */
+  commissionMembers?: CommissionMember[];
   /** Link group Zalo */
   zaloGroupUrl?: string;
   /** Giá CTV — dùng làm tổng thanh toán khi kênh CTV */
@@ -504,3 +506,13 @@ export interface DashboardMetrics {
   customers: { total: number; newThisMonth: number };
   commission: { totalPaid: number };
 }
+
+export type CommissionRole = "FANPAGE" | "LEGAL";
+
+export type CommissionMember = {
+  userId: string;
+  userName?: string;
+  role: CommissionRole;
+  /** % (0–100). Mặc định 5. */
+  percent: number;
+};

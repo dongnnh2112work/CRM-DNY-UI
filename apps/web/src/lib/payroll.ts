@@ -5,6 +5,11 @@ import {
   yearMonthOf,
   type OrderCashflow,
 } from "@/lib/order-cashflow";
+import {
+  effectiveCommissionMembers,
+  FUEL_ALLOWANCE_PER_ORDER,
+  splitOrderCommission,
+} from "@/lib/commission-members";
 import { allocatePaymentShare, siblingOrders } from "@/lib/order-group";
 import type { Order, OrderExpense, PaymentRecord, RolePagePermissions } from "@/lib/types";
 
@@ -70,11 +75,20 @@ export type PayrollLine = {
   serviceName: string;
   thu: number;
   chi: number;
+  /** G = thu − chi của đơn trong tháng. */
   net: number;
+  /** Vai trò của nhân viên trên đơn. */
+  role: "FANPAGE" | "LEGAL";
   /** null khi đơn chưa nhập %. Không dùng 0 im lặng. */
   commissionPercent: number | null;
   commissionMissing: boolean;
-  /** null khi thiếu %. Âm giữ nguyên — không kẹp về 0. */
+  /** Cơ sở tính %: G (Fanpage) hoặc G còn lại = G − Fanpage − xăng xe (Pháp lý). */
+  base: number;
+  /** Phần theo %; null khi thiếu %. */
+  commission: number | null;
+  /** Phần xăng xe của người này trong tháng (Pháp lý, tháng đầu có thu). */
+  fuel: number;
+  /** commission + fuel. null khi thiếu %. Âm giữ nguyên — không kẹp về 0. */
   salary: number | null;
 };
 
@@ -95,6 +109,11 @@ export function monthNet(flow: OrderCashflow, month: string): number {
 export function orderSalary(percent: number | null | undefined, net: number): number | null {
   if (typeof percent !== "number" || !Number.isFinite(percent)) return null;
   return Math.round((percent / 100) * net);
+}
+
+/** Xăng xe trả một lần, vào tháng đầu tiên đơn có thu đã xác minh. */
+export function fuelMonth(flow: OrderCashflow): string | undefined {
+  return flow.months.find((row) => row.thu > 0)?.month;
 }
 
 export function collectPayrollMonths(
@@ -160,43 +179,49 @@ export function buildPayroll(
       expByOrder.get(order.id) ?? [],
     );
     const row = cashflowForMonth(flow, month);
-    if (row.thu === 0 && row.chi === 0) continue;
+    const fuel = fuelMonth(flow) === month ? FUEL_ALLOWANCE_PER_ORDER : 0;
+    if (row.thu === 0 && row.chi === 0 && fuel === 0) continue;
 
     const net = row.thu - row.chi;
-    const rawPercent = order.commissionPercent;
-    const commissionPercent =
-      typeof rawPercent === "number" && Number.isFinite(rawPercent) ? rawPercent : null;
-    const commissionMissing = commissionPercent == null;
-    const salary = orderSalary(commissionPercent, net);
-    const line: PayrollLine = {
-      orderId: order.id,
-      orderNumber: order.orderNumber,
-      customerName: order.customerName,
-      serviceName: order.serviceName,
-      thu: row.thu,
-      chi: row.chi,
-      net,
-      commissionPercent,
-      commissionMissing,
-      salary,
-    };
+    const split = splitOrderCommission({ g: net, members: effectiveCommissionMembers(order), fuel });
 
-    const displayName = staffDisplayName(order.assignedUserId, order.assignedUserName, nameById);
-    const current = byStaff.get(order.assignedUserId) ?? {
-      userId: order.assignedUserId,
-      userName: displayName,
-      orderCount: 0,
-      total: 0,
-      lines: [],
-    };
-    // Upgrade UUID placeholder when a real name arrives later in the loop / map.
-    if (current.userName === current.userId && displayName !== current.userId) {
-      current.userName = displayName;
+    for (const share of split.shares) {
+      const line: PayrollLine = {
+        orderId: order.id,
+        orderNumber: order.orderNumber,
+        customerName: order.customerName,
+        serviceName: order.serviceName,
+        thu: row.thu,
+        chi: row.chi,
+        net,
+        role: share.role,
+        commissionPercent: share.percent,
+        commissionMissing: share.percent == null,
+        base: share.base,
+        commission: share.commission,
+        fuel: share.fuel,
+        salary: share.total,
+      };
+
+      const fallbackName =
+        share.userName ?? (share.userId === order.assignedUserId ? order.assignedUserName : undefined);
+      const displayName = staffDisplayName(share.userId, fallbackName, nameById);
+      const current = byStaff.get(share.userId) ?? {
+        userId: share.userId,
+        userName: displayName,
+        orderCount: 0,
+        total: 0,
+        lines: [],
+      };
+      // Upgrade UUID placeholder when a real name arrives later in the loop / map.
+      if (current.userName === current.userId && displayName !== current.userId) {
+        current.userName = displayName;
+      }
+      current.lines.push(line);
+      if (line.salary != null) current.total += line.salary;
+      current.orderCount = new Set(current.lines.map((l) => l.orderId)).size;
+      byStaff.set(share.userId, current);
     }
-    current.lines.push(line);
-    if (line.salary != null) current.total += line.salary;
-    current.orderCount = current.lines.length;
-    byStaff.set(order.assignedUserId, current);
   }
 
   return [...byStaff.values()].sort((a, b) => a.userName.localeCompare(b.userName, "vi"));

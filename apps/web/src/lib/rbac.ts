@@ -35,6 +35,8 @@ export const PERMISSION = {
   serviceArchive: "service.archive",
   serviceFieldsManage: "service.fields.manage",
   commissionView: "commission.view",
+  /** Nhập % hoa hồng và gán người tính lương trên đơn. */
+  commissionEdit: "commission.edit",
   contractView: "contract.view",
   contractCreate: "contract.create",
   contractUpdate: "contract.update",

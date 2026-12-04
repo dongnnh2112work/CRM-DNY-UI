@@ -1,8 +1,9 @@
+import { mapCommissionMembers } from "@/lib/commission-members";
 import { contractNumberLabel } from "@/lib/contract-number";
 import { num } from "@/lib/http/message";
 import { entityDisplayName, normalizeCommissionPercent } from "@/lib/order-helpers";
 import type { ApprovalStatus, Order, OrderChannel } from "@/lib/types";
-import type { ApiOrder, CreateOrderBody, UpdateOrderBody } from "@/modules/orders/api";
+import type { ApiOrder, CommissionMemberBody, CreateOrderBody, UpdateOrderBody } from "@/modules/orders/api";
 
 const CHANNELS = new Set(["direct", "website", "referral", "ctv"]);
 
@@ -90,6 +91,7 @@ export function mapApiOrderToUi(
     needsVat: vatRate > 0 && num(o.totalGross) > num(o.totalNet),
     contractNumber: contractNumberLabel(names.contractNumber),
     commissionPercent: normalizeCommissionPercent(o.commissionPercent),
+    commissionMembers: mapCommissionMembers(o.commissionMembers),
     deadline: mapDeadline(o.deadline),
     zaloGroupUrl: mapZaloUrl(o.zaloGroupUrl, o.zaloGroupLink),
     cancelledAt: o.cancelledAt ?? undefined,
@@ -119,6 +121,8 @@ export function mapUiOrderToCreateApi(input: {
   stage?: string;
   notes?: string;
   commissionPercent?: number | null;
+  /** Chỉ gửi khi người dùng có commission.edit. */
+  commissionMembers?: CommissionMemberBody[];
 }): CreateOrderBody {
   const vatRate = input.vatRate ?? 0;
   const value = input.value;
@@ -138,7 +142,12 @@ export function mapUiOrderToCreateApi(input: {
     stage: input.stage ?? "new",
     notes: input.notes,
     ...(commissionPercent != null ? { commissionPercent } : {}),
+    ...(input.commissionMembers ? { commissionMembers: toMemberBodies(input.commissionMembers) } : {}),
   };
+}
+
+function toMemberBodies(list: CommissionMemberBody[]): CommissionMemberBody[] {
+  return list.map((m) => ({ userId: m.userId, role: m.role, percent: m.percent }));
 }
 
 export function mapUiOrderToUpdateApi(input: {
@@ -149,6 +158,8 @@ export function mapUiOrderToUpdateApi(input: {
   notes?: string | null;
   /** `null` xóa %; `undefined` không đụng field */
   commissionPercent?: number | null;
+  /** Thay cả danh sách. Chỉ gửi khi có commission.edit và đã đổi. */
+  commissionMembers?: CommissionMemberBody[];
   customerId?: string;
   serviceId?: string;
   submitterUserId?: string;
@@ -174,6 +185,7 @@ export function mapUiOrderToUpdateApi(input: {
     const pct = normalizeCommissionPercent(input.commissionPercent);
     if (pct != null) body.commissionPercent = pct;
   }
+  if (input.commissionMembers) body.commissionMembers = toMemberBodies(input.commissionMembers);
   if (input.customerId) body.customerId = input.customerId;
   if (input.serviceId) body.serviceId = input.serviceId;
   if (input.submitterUserId) body.submitterUserId = input.submitterUserId;

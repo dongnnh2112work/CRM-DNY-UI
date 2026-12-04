@@ -140,11 +140,12 @@ describe("M15 cancel does not move paid receipts or raise payroll", () => {
     expect(open).toHaveLength(1);
     expect(after).toHaveLength(1);
     expect(after[0].total).toBe(open[0].total);
-    expect(after[0].total).toBe(80_000);
+    // Mỗi đơn: G còn lại = G − 100k xăng xe; lương = 10% × G còn lại + 100k.
+    expect(after[0].total).toBe(260_000);
     const lineA = after[0].lines.find((line) => line.orderId === "a");
     const lineB = after[0].lines.find((line) => line.orderId === "b");
-    expect(lineA).toMatchObject({ thu: 500_000, chi: 200_000, salary: 30_000 });
-    expect(lineB).toMatchObject({ thu: 500_000, chi: 0, salary: 50_000 });
+    expect(lineA).toMatchObject({ thu: 500_000, chi: 200_000, base: 200_000, fuel: 100_000, salary: 120_000 });
+    expect(lineB).toMatchObject({ thu: 500_000, chi: 0, base: 400_000, fuel: 100_000, salary: 140_000 });
   });
 });
 
@@ -271,8 +272,11 @@ describe("CL-M6 payroll display of commission", () => {
     expect(missing[0].total).toBe(0);
     const negative = buildPayroll([{ ...row, commissionPercent: 10 }], [record], [spent], "2026-01");
     expect(negative[0].lines[0].net).toBe(-300_000);
-    expect(negative[0].lines[0].salary).toBe(-30_000);
-    expect(negative[0].total).toBe(-30_000);
+    // G còn lại = −300k − 100k xăng xe; phần % âm giữ nguyên, xăng xe vẫn trả.
+    expect(negative[0].lines[0].commission).toBe(-40_000);
+    expect(negative[0].lines[0].fuel).toBe(100_000);
+    expect(negative[0].lines[0].salary).toBe(60_000);
+    expect(negative[0].total).toBe(60_000);
   });
 
   it("cashflow month uses the frozen share, not the whole contract receipt", () => {
