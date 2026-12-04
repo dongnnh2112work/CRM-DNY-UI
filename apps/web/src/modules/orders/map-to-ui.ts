@@ -92,6 +92,9 @@ export function mapApiOrderToUi(
     commissionPercent: normalizeCommissionPercent(o.commissionPercent),
     deadline: mapDeadline(o.deadline),
     zaloGroupUrl: mapZaloUrl(o.zaloGroupUrl, o.zaloGroupLink),
+    cancelledAt: o.cancelledAt ?? undefined,
+    cancelledByUserId: o.cancelledByUserId ?? undefined,
+    cancelReason: o.cancelReason ?? undefined,
   };
 }
 

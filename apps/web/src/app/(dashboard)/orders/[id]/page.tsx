@@ -1,11 +1,12 @@
 "use client";
 
 import { PlusOutlined } from "@ant-design/icons";
-import { App, Button, Checkbox, DatePicker, Descriptions, Form, Input, InputNumber, Modal, Popconfirm, Select, Space, Tabs, Tag, Tooltip, Typography } from "antd";
+import { Alert, App, Button, Checkbox, DatePicker, Descriptions, Form, Input, InputNumber, Modal, Select, Space, Tabs, Tag, Tooltip, Typography } from "antd";
 import dayjs from "dayjs";
 import Link from "next/link";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useMemo, useRef, useState } from "react";
+import { CancelServiceModal } from "@/components/orders/cancel-service-modal";
 import { OrderDiscussion } from "@/components/orders/order-discussion";
 import { OrderDocuments } from "@/components/orders/order-documents";
 import { OrderExpensesPanel } from "@/components/orders/order-expenses-panel";
@@ -26,7 +27,7 @@ import {
   rememberUserName,
   resolveEntityLookups,
 } from "@/lib/entity-lookups";
-import { DISPLAY_DATE_FORMAT, formatDisplayDate, toStorageDate } from "@/lib/format-date";
+import { DISPLAY_DATE_FORMAT, formatDisplayDate, formatDisplayDateTime, toStorageDate } from "@/lib/format-date";
 import { formatVndDisplay } from "@/lib/format-vnd";
 import {
   deadlineFromService,
@@ -55,11 +56,11 @@ import {
   withCurrentSelectOption,
 } from "@/lib/order-form-catalogs";
 import { unwrapList } from "@/lib/http/paging";
-import { useApiHydrate } from "@/components/api-hydrator";
+import { useApiHydrate, useApiRefresh } from "@/components/api-hydrator";
 import { applyOrderDetailFinance, reloadOrderFinance } from "@/lib/load-api-data";
 import { canLoadScope, isListSliceSettled } from "@/lib/route-data-scopes";
 import { useExpenses } from "@/lib/expenses-store";
-import { ordersApi } from "@/modules/orders/api";
+import { ordersApi, type CancelOrderResult } from "@/modules/orders/api";
 import { deadlineOmittedOnCreate, mapApiOrderToUi, mapUiOrderToCreateApi, mapUiOrderToUpdateApi } from "@/modules/orders/map-to-ui";
 import { orderUpdateErrorMessage } from "@/modules/orders/save-error";
 import { placeholderContractNumber } from "@/modules/orders/dossier-catalog";
@@ -224,6 +225,8 @@ function OrderDetailPage() {
   const { stageOptions } = useOrderStatusConfig();
   const { getByOrderId, upsertPayment } = usePayments();
   const { mergeExpensesForOrder } = useExpenses();
+  const refreshScopes = useApiRefresh();
+  const [cancelOpen, setCancelOpen] = useState(false);
   const { customers } = useCustomers();
   const { services } = useServices();
   const [order, setOrder] = useState<Order | null>(null);
@@ -661,12 +664,53 @@ function OrderDetailPage() {
 
   const cancelledOrder = order.stage === "cancelled";
 
+  const canCancelService = can(PERMISSION.orderApprove);
+
+  const openCancel = () => {
+    if (!canCancelService) {
+      message.warning(t("cancelSvc.needsApprove"));
+      return;
+    }
+    setCancelOpen(true);
+  };
+
+  const onServiceCancelled = async (result: CancelOrderResult) => {
+    const next: Order = {
+      ...order,
+      stage: "cancelled",
+      approvalStatus: "none",
+      pendingTransition: undefined,
+      cancelledAt: result.order.cancelledAt ?? new Date().toISOString(),
+      cancelledByUserId: result.order.cancelledByUserId ?? sessionUser?.id,
+      cancelReason: result.order.cancelReason ?? undefined,
+    };
+    persist(next);
+    try {
+      await reloadOrderFinance({
+        order: next,
+        groupOrders: orders.map((row) => (row.id === next.id ? next : row)),
+        users,
+        upsertPayment,
+        mergeExpensesForOrder,
+        force: true,
+        includeSchedule: true,
+      });
+    } catch {
+      // Số liệu sẽ được tải lại ở lần làm mới sau.
+    }
+    void refreshScopes(["vat", "expenses"]).catch(() => undefined);
+  };
+
   const applyStage = async (newStage: OrderStage) => {
     if (order.stage === "cancelled") {
       message.warning(t("order.cancelledLocked"));
       return;
     }
     if (newStage === order.stage) return;
+    if (newStage === "cancelled") {
+      openCancel();
+      return;
+    }
     try {
       await ordersApi.changeStage(order.id, newStage);
       persist({
@@ -683,6 +727,10 @@ function OrderDetailPage() {
 
   const requestStageChange = (newStage: OrderStage) => {
     if (!canChangeStage || newStage === order.stage) return;
+    if (newStage === "cancelled") {
+      openCancel();
+      return;
+    }
     const nextLabel = stageOptions.find((s) => s.value === newStage)?.label ?? newStage;
     modal.confirm({
       title: t("order.changeStage", { label: nextLabel }),
@@ -737,23 +785,28 @@ function OrderDetailPage() {
               </span>
             </Tooltip>
           ) : null}
-          {canChangeStage && !cancelledOrder ? (
-            <Popconfirm
-              title={t("order.cancelTitle")}
-              description={t("order.cancelBody")}
-              okText={t("order.cancelOk")}
-              cancelText={t("common.close")}
-              okButtonProps={{ danger: true }}
-              onConfirm={() => {
-                applyStage("cancelled");
-              }}
-            >
-              <Button danger>{t("order.cancelOk")}</Button>
-            </Popconfirm>
+          {canCancelService && !cancelledOrder ? (
+            <Button danger onClick={openCancel}>
+              {siblings.length > 1 ? t("cancelSvc.ok") : t("order.cancelOk")}
+            </Button>
           ) : null}
         </Space>
       </PageHeader>
       <div style={{ padding: 16 }}>
+        {cancelledOrder && (order.cancelReason || order.cancelledAt) ? (
+          <Alert
+            type="error"
+            showIcon
+            style={{ marginBottom: 16 }}
+            message={t("cancelSvc.cancelledInfo", {
+              date: formatDisplayDateTime(order.cancelledAt, ""),
+              by: order.cancelledByUserId
+                ? ` · ${personLabel(lookupUserName(order.cancelledByUserId), order.cancelledByUserId)}`
+                : "",
+              reason: order.cancelReason ?? "—",
+            })}
+          />
+        ) : null}
         <Space align="center" size="middle" style={{ marginBottom: 16 }} wrap>
           <Typography.Title level={4} style={{ margin: 0 }}>
             {order.orderNumber}
@@ -1345,6 +1398,14 @@ function OrderDetailPage() {
           </Space>
         </Form>
       </Modal>
+      <CancelServiceModal
+        open={cancelOpen}
+        order={order}
+        siblings={siblings}
+        payment={payment}
+        onClose={() => setCancelOpen(false)}
+        onCancelled={onServiceCancelled}
+      />
     </>
   );
 }
