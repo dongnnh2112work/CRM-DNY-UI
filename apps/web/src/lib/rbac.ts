@@ -58,8 +58,8 @@ export const PERMISSION = {
  * `canSeeMenuPage` (không đọc ma trận):
  * - `dashboard`, `config` — mọi phiên đang hoạt động. GET /config không cần permission.
  *   Sửa cấu hình server vẫn là `config.manage` (`PAGE_EDIT_PERMISSION` / PATCH).
- * - `payroll` — `order.view` (phiếu của mình). Cả công ty là `getPayrollScope`
- *   (`commission.view` và `order.view`). `commission.view` một mình không mở menu.
+ * - `payroll` — `commission.view` và `order.view` (`getPayrollScope` = all).
+ *   Chỉ `order.view` (role User) không thấy menu lương.
  * - `emails` — `email.template.manage` hoặc `notification.view_own`.
  *
  * `order_statuses` = `config.manage` (PATCH /config/:key). Không theo tên role.
@@ -103,7 +103,9 @@ export function hasPermission(user: AuthUser | null | undefined, code: string) {
 
 function seesLivePage(user: AuthUser, page: SystemPageKey): boolean {
   if (page === "dashboard" || page === "config") return true;
-  if (page === "payroll") return hasPermission(user, PERMISSION.orderView);
+  if (page === "payroll") {
+    return hasPermission(user, PERMISSION.orderView) && hasPermission(user, PERMISSION.commissionView);
+  }
   if (page === "emails") {
     return (
       hasPermission(user, PERMISSION.emailTemplateManage) ||

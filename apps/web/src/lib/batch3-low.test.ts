@@ -124,7 +124,7 @@ describe("batch 3 low helpers", () => {
       sessionUser: { id: "user-test", displayName: "TEST Bee", roleCodes: ["STAFF"] },
     });
     expect(getPayrollScope(actor, null, [])).toBe("none");
-    expect(getPayrollScope(actor, null, ["order.view"])).toBe("self");
+    expect(getPayrollScope(actor, null, ["order.view"])).toBe("none");
     expect(getPayrollScope(actor, null, ["commission.view", "order.view"])).toBe("all");
   });
 

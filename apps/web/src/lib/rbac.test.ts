@@ -125,14 +125,16 @@ describe("canSeeMenuPage", () => {
     expect(see("dashboard", null, null)).toBe(true);
   });
 
-  it("shows payroll from order.view on a live session and ignores the matrix", () => {
+  it("shows payroll only with commission.view and order.view on a live session", () => {
     const denied = emptyPagePermissions();
     const companyOnly = session([PERMISSION.commissionView]);
     expect(see("payroll", companyOnly, denied)).toBe(false);
 
-    const ownPay = session([PERMISSION.orderView], ["SALES"]);
-    expect(see("payroll", ownPay, denied)).toBe(true);
-    expect(see("payroll", ownPay, ctvMatrix)).toBe(true);
+    const ownPay = session([PERMISSION.orderView], ["USER"]);
+    expect(see("payroll", ownPay, denied)).toBe(false);
+    expect(see("payroll", ownPay, staffMatrix)).toBe(false);
+    const company = session([PERMISSION.orderView, PERMISSION.commissionView]);
+    expect(see("payroll", company, denied)).toBe(true);
     expect(see("payroll", null, ctvMatrix)).toBe(false);
     expect(see("payroll", null, staffMatrix)).toBe(true);
   });
@@ -196,14 +198,14 @@ describe("getPayrollScope", () => {
   it("uses commission.view plus order.view for company payroll on a live session", () => {
     expect(getPayrollScope(user, accountantMatrix, ACCOUNTING_PERMISSIONS)).toBe("all");
     expect(getPayrollScope(user, accountantMatrix, [PERMISSION.customerView])).toBe("none");
-    expect(getPayrollScope(user, accountantMatrix, [PERMISSION.orderView])).toBe("self");
+    expect(getPayrollScope(user, accountantMatrix, [PERMISSION.orderView])).toBe("none");
     expect(getPayrollScope(user, ctvMatrix, [PERMISSION.commissionView])).toBe("none");
     expect(accountantMatrix.payroll.edit).toBe(true);
   });
 
-  it("ignores a denying matrix when the live session has order.view", () => {
-    expect(getPayrollScope({ role: "lawyer" }, ctvMatrix, [PERMISSION.orderView])).toBe("self");
-    expect(getPayrollScope({ role: "staff" }, staffMatrix, [PERMISSION.orderView])).toBe("self");
+  it("ignores the matrix on a live session: order.view alone is none", () => {
+    expect(getPayrollScope({ role: "lawyer" }, ctvMatrix, [PERMISSION.orderView])).toBe("none");
+    expect(getPayrollScope({ role: "staff" }, staffMatrix, [PERMISSION.orderView])).toBe("none");
     expect(
       getPayrollScope({ role: "accounting" }, emptyPagePermissions(), [
         PERMISSION.orderView,
@@ -350,12 +352,12 @@ describe("backend seed roles with an empty page matrix", () => {
     expect(scope("ADMIN")).toBe("all");
     expect(scope("MANAGER")).toBe("all");
     expect(scope("ACCOUNTING")).toBe("all");
-    expect(scope("LAWYER")).toBe("self");
-    expect(scope("SALES")).toBe("self");
+    expect(scope("LAWYER")).toBe("none");
+    expect(scope("SALES")).toBe("none");
     expect(scope("LEGAL_ASSISTANT")).toBe("none");
     expect(scope("COLLABORATOR")).toBe("none");
     expect(see("payroll", session(seedPermissions("COLLABORATOR"), ["COLLABORATOR"]), denied)).toBe(false);
-    expect(see("payroll", session(seedPermissions("SALES"), ["SALES"]), denied)).toBe(true);
+    expect(see("payroll", session(seedPermissions("SALES"), ["SALES"]), denied)).toBe(false);
     expect(see("payroll", session(seedPermissions("LEGAL_ASSISTANT"), ["LEGAL_ASSISTANT"]), denied)).toBe(false);
   });
 
@@ -386,8 +388,8 @@ describe("backend seed roles with an empty page matrix", () => {
     expect(see("dashboard", apiUser, denied)).toBe(true);
     expect(see("customers", apiUser, denied)).toBe(true);
     expect(see("orders", apiUser, denied)).toBe(true);
-    expect(see("payroll", apiUser, denied)).toBe(true);
-    expect(getPayrollScope({ role: "custom_sales_lead" }, denied, apiUser.permissions)).toBe("self");
+    expect(see("payroll", apiUser, denied)).toBe(false);
+    expect(getPayrollScope({ role: "custom_sales_lead" }, denied, apiUser.permissions)).toBe("none");
     expect(see("config", apiUser, denied)).toBe(true);
     expect(canEditPage({ page: "config", apiUser, matrix: denied })).toBe(false);
   });
