@@ -301,6 +301,10 @@ export interface Order {
   month: string; // YYYY-MM for filtering
   /** Đơn có xuất hóa đơn VAT */
   needsVat: boolean;
+  /** ISO time the service was cancelled (POST /orders/:id/cancel). */
+  cancelledAt?: string;
+  cancelledByUserId?: string;
+  cancelReason?: string;
   /**
    * Số hợp đồng trên Contract (chuỗi). Số tự nhiên mở VAT.
    * Nhãn không phải số (`DH-…`) vẫn giữ để hiển thị — không parse bằng `Number()`.

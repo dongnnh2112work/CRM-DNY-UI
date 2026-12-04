@@ -38,8 +38,29 @@ export type ApiOrder = {
   zaloGroupUrl?: string | null;
   /** Tên cũ trên một số response — đọc khi `zaloGroupUrl` trống */
   zaloGroupLink?: string | null;
+  /** Set when the service was cancelled through POST /orders/:id/cancel. */
+  cancelledAt?: string | null;
+  cancelledByUserId?: string | null;
+  cancelReason?: string | null;
   createdAt: string;
   updatedAt: string;
+};
+
+export type CancelOrderBody = {
+  reason: string;
+  refundAmount?: number;
+  refundPayeeName?: string;
+  refundNote?: string;
+  installmentAdjustments?: { paymentId?: string; scheduleLineId?: string; amount: number }[];
+};
+
+export type CancelOrderResult = {
+  order: ApiOrder;
+  voidedExpenseIds: string[];
+  cancelledVatDraftIds: string[];
+  issuedVatInvoices: { id: string; invoiceNumber: string; grossAmount: string }[];
+  refundExpenseId: string | null;
+  adjustedInstallments: { paymentId: string | null; scheduleLineId: string | null; amount: string }[];
 };
 
 export type ApiScheduleLine = {
@@ -157,6 +178,14 @@ export const ordersApi = {
     return apiRequest<ApiOrder>(`/orders/${id}/change-stage`, {
       method: "POST",
       body: JSON.stringify({ stage }),
+    });
+  },
+
+  /** Huỷ một dịch vụ (đơn) của HĐ: bắt buộc lý do, không hoàn tác. */
+  cancel(id: string, body: CancelOrderBody) {
+    return apiRequest<CancelOrderResult>(`/orders/${id}/cancel`, {
+      method: "POST",
+      body: JSON.stringify(body),
     });
   },
 

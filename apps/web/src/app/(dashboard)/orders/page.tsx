@@ -193,6 +193,11 @@ export default function OrdersPage() {
       message.warning(t("order.cancelledLocked"));
       return false;
     }
+    if (newStage === "cancelled") {
+      // Huỷ cần lý do, hoàn tiền và chỉnh lịch thu: làm ở trang chi tiết đơn.
+      message.info(t("cancelSvc.useDetail"));
+      return false;
+    }
 
     const prev = {
       stage: order.stage,

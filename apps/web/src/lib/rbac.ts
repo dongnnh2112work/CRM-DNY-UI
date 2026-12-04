@@ -17,6 +17,7 @@ export const PERMISSION = {
   orderDelete: "order.delete",
   orderAssign: "order.assign",
   orderChangeStage: "order.change_stage",
+  orderApprove: "order.approve",
   paymentView: "payment.view",
   paymentCreate: "payment.create",
   paymentVerify: "payment.verify",
