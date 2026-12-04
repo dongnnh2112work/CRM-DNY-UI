@@ -178,7 +178,8 @@ function PayrollStaffPageContent() {
         title: t("payroll.role"),
         dataIndex: "role",
         align: "center",
-        render: (v: PayrollLine["role"]) => (v === "FANPAGE" ? t("payroll.roleFanpage") : t("payroll.roleLegal")),
+        render: (v: PayrollLine["role"]) =>
+          v === "FANPAGE" ? t("payroll.roleFanpage") : v === "MANAGER" ? t("payroll.roleManager") : t("payroll.roleLegal"),
       },
       {
         title: t("payroll.base"),

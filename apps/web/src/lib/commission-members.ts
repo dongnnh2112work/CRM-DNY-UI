@@ -1,8 +1,15 @@
 import { normalizeCommissionPercent } from "@/lib/order-helpers";
 import type { CommissionMember, CommissionRole, Order } from "@/lib/types";
 
-/** % mặc định khi gán người vào đơn. */
+/** % mặc định của Chuyên viên Pháp lý. */
 export const DEFAULT_COMMISSION_PERCENT = 5;
+/** % mặc định theo vai trò khi gán người vào đơn. */
+export const DEFAULT_ROLE_PERCENT: Record<CommissionRole, number> = {
+  FANPAGE: 0,
+  MANAGER: 10,
+  LEGAL: DEFAULT_COMMISSION_PERCENT,
+};
+const ROLE_ORDER: Record<CommissionRole, number> = { FANPAGE: 0, MANAGER: 1, LEGAL: 2 };
 /** Hỗ trợ xăng xe cho Chuyên viên Pháp lý, mỗi đơn một lần. */
 export const FUEL_ALLOWANCE_PER_ORDER = 100_000;
 
@@ -18,16 +25,16 @@ export function mapCommissionMembers(raw: RawMember[] | null | undefined): Commi
   const out: CommissionMember[] = [];
   for (const m of raw) {
     if (!m?.userId) continue;
-    const role: CommissionRole | null = m.role === "FANPAGE" ? "FANPAGE" : m.role === "LEGAL" ? "LEGAL" : null;
+    const role = m.role && m.role in ROLE_ORDER ? (m.role as CommissionRole) : null;
     if (!role) continue;
     out.push({
       userId: m.userId,
       userName: m.userName?.trim() || undefined,
       role,
-      percent: normalizeCommissionPercent(m.percent) ?? DEFAULT_COMMISSION_PERCENT,
+      percent: normalizeCommissionPercent(m.percent) ?? DEFAULT_ROLE_PERCENT[role],
     });
   }
-  return out;
+  return out.sort((a, b) => ROLE_ORDER[a.role] - ROLE_ORDER[b.role]);
 }
 
 /**
@@ -38,10 +45,10 @@ export function effectiveCommissionMembers(
   order: Pick<Order, "assignedUserId" | "assignedUserName" | "commissionPercent" | "commissionMembers">,
 ): { userId: string; userName?: string; role: CommissionRole; percent: number | null }[] {
   if (order.commissionMembers?.some((m) => m.role === "LEGAL")) return order.commissionMembers;
-  const fanpage = (order.commissionMembers ?? []).filter((m) => m.role === "FANPAGE");
+  const others = (order.commissionMembers ?? []).filter((m) => m.role !== "LEGAL");
   const percent = order.commissionPercent;
   return [
-    ...fanpage,
+    ...others,
     {
       userId: order.assignedUserId,
       userName: order.assignedUserName,
@@ -51,14 +58,25 @@ export function effectiveCommissionMembers(
   ];
 }
 
-/** Danh sách mặc định cho form: người phụ trách là Pháp lý 5%. */
-export function defaultCommissionMembers(assignedUserId?: string): CommissionMember[] {
-  return assignedUserId
-    ? [{ userId: assignedUserId, role: "LEGAL", percent: DEFAULT_COMMISSION_PERCENT }]
-    : [];
+/**
+ * Danh sách mặc định cho form (khớp BE): người phụ trách là Phụ trách 10%,
+ * người tạo là Chuyên viên Pháp lý 5%. Một người có thể giữ cả hai vai trò.
+ */
+export function defaultCommissionMembers(assignedUserId?: string, submitterId?: string): CommissionMember[] {
+  const legal = submitterId || assignedUserId;
+  return [
+    ...(assignedUserId ? [{ userId: assignedUserId, role: "MANAGER" as const, percent: DEFAULT_ROLE_PERCENT.MANAGER }] : []),
+    ...(legal ? [{ userId: legal, role: "LEGAL" as const, percent: DEFAULT_ROLE_PERCENT.LEGAL }] : []),
+  ];
 }
 
-export type CommissionMembersIssue = "legalRequired" | "fanpageMaxOne" | "duplicate" | "percentRange" | "userMissing";
+export type CommissionMembersIssue =
+  | "legalRequired"
+  | "fanpageMaxOne"
+  | "managerMaxOne"
+  | "duplicate"
+  | "percentRange"
+  | "userMissing";
 
 export function commissionMembersIssue(members: Partial<CommissionMember>[] | undefined): CommissionMembersIssue | null {
   const list = members ?? [];
@@ -67,6 +85,7 @@ export function commissionMembersIssue(members: Partial<CommissionMember>[] | un
     return "percentRange";
   }
   if (list.filter((m) => m.role === "FANPAGE").length > 1) return "fanpageMaxOne";
+  if (list.filter((m) => m.role === "MANAGER").length > 1) return "managerMaxOne";
   if (!list.some((m) => m.role === "LEGAL")) return "legalRequired";
   const keys = new Set(list.map((m) => `${m.role}:${m.userId}`));
   if (keys.size !== list.length) return "duplicate";
@@ -82,16 +101,46 @@ export function sameCommissionMembers(a: CommissionMember[] | undefined, b: Comm
   return key(a) === key(b);
 }
 
-/** Đổi người phụ trách trên form: nếu chỉ có 1 Pháp lý và đó là người cũ, chuyển sang người mới. */
+function moveRole(
+  members: CommissionMember[],
+  role: CommissionRole,
+  from: string | undefined,
+  to: string,
+): CommissionMember[] {
+  return members
+    .filter((m) => !(m.role === role && m.userId === to))
+    .map((m) => (m.role === role && m.userId === from ? { ...m, userId: to, userName: undefined } : m));
+}
+
+/**
+ * Đổi người phụ trách (khớp BE): phần Phụ trách của người cũ chuyển sang người mới.
+ * Đơn cũ chưa có Phụ trách: nếu chỉ có 1 Pháp lý và đó là người cũ, chuyển phần đó.
+ */
 export function followAssigneeInMembers(
   members: CommissionMember[] | undefined,
   previousAssignee: string | undefined,
   nextAssignee: string | undefined,
 ): CommissionMember[] | undefined {
   if (!members || !nextAssignee || previousAssignee === nextAssignee) return members;
+  const manager = members.filter((m) => m.role === "MANAGER");
+  if (manager.length > 0) {
+    return manager[0].userId === previousAssignee ? moveRole(members, "MANAGER", previousAssignee, nextAssignee) : members;
+  }
   const legal = members.filter((m) => m.role === "LEGAL");
   if (legal.length !== 1 || legal[0].userId !== previousAssignee) return members;
-  return members.map((m) => (m === legal[0] ? { ...m, userId: nextAssignee, userName: undefined } : m));
+  return moveRole(members, "LEGAL", previousAssignee, nextAssignee);
+}
+
+/** Đổi người tạo trên form tạo đơn: nếu chỉ có 1 Pháp lý và đó là người tạo cũ, chuyển sang người mới. */
+export function followSubmitterInMembers(
+  members: CommissionMember[] | undefined,
+  previousSubmitter: string | undefined,
+  nextSubmitter: string | undefined,
+): CommissionMember[] | undefined {
+  if (!members || !nextSubmitter || previousSubmitter === nextSubmitter) return members;
+  const legal = members.filter((m) => m.role === "LEGAL");
+  if (legal.length !== 1 || legal[0].userId !== previousSubmitter) return members;
+  return moveRole(members, "LEGAL", previousSubmitter, nextSubmitter);
 }
 
 /** Chia số nguyên `total` thành `n` phần gần đều (phần dư cho người đứng trước). */
@@ -112,7 +161,7 @@ export type CommissionShare = {
   userName?: string;
   role: CommissionRole;
   percent: number | null;
-  /** Cơ sở tính %: giá trị đơn cho Fanpage, G còn lại cho Pháp lý. */
+  /** Cơ sở tính %: giá trị đơn cho Fanpage, G còn lại cho Phụ trách và Pháp lý. */
   base: number;
   /** Phần hoa hồng theo % (null khi thiếu %). */
   commission: number | null;
@@ -127,7 +176,8 @@ export type CommissionShare = {
  * 1. Fanpage = giá trị đơn × fanpage%, chia theo tỷ lệ tiền khách trả trong tháng
  * 2. Xăng xe (nếu tháng này trả) chia đều cho Pháp lý
  * 3. G còn lại = G − Fanpage tháng này − xăng xe, với G = thu − chi trong tháng
- * 4. Mỗi Pháp lý = G còn lại × % riêng + phần xăng xe
+ * 4. Phụ trách = G còn lại × % (không có xăng xe)
+ * 5. Mỗi Pháp lý = G còn lại × % riêng + phần xăng xe
  * Số âm giữ nguyên (hoàn tiền / chi lớn hơn thu).
  */
 export function splitOrderCommission(input: {
@@ -152,6 +202,10 @@ export function splitOrderCommission(input: {
   if (fanpage) {
     const commission = fanpage.percent != null ? fanpageAmount : null;
     shares.push({ ...fanpage, base: input.orderValue, commission, fuel: 0, total: commission });
+  }
+  for (const m of input.members.filter((x) => x.role === "MANAGER")) {
+    const commission = m.percent != null ? Math.round((m.percent / 100) * remaining) : null;
+    shares.push({ ...m, base: remaining, commission, fuel: 0, total: commission });
   }
   legal.forEach((m, i) => {
     const commission = m.percent != null ? Math.round((m.percent / 100) * remaining) : null;

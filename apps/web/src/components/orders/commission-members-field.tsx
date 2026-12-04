@@ -4,7 +4,7 @@ import { MinusCircleOutlined, PlusOutlined } from "@ant-design/icons";
 import { Button, Form, InputNumber, Select, Space, Typography } from "antd";
 import {
   commissionMembersIssue,
-  DEFAULT_COMMISSION_PERCENT,
+  DEFAULT_ROLE_PERCENT,
   type CommissionMembersIssue,
 } from "@/lib/commission-members";
 import type { MessageKey } from "@/lib/i18n";
@@ -16,6 +16,7 @@ type UserOption = { id: string; name: string };
 const ISSUE_KEY: Record<CommissionMembersIssue, MessageKey> = {
   legalRequired: "order.commissionLegalRequired",
   fanpageMaxOne: "order.commissionFanpageMaxOne",
+  managerMaxOne: "order.commissionManagerMaxOne",
   duplicate: "order.commissionDuplicate",
   percentRange: "order.commissionRange",
   userMissing: "order.commissionUserMissing",
@@ -29,7 +30,7 @@ function userLabel(users: UserOption[], member: Pick<CommissionMember, "userId" 
   return users.find((u) => u.id === member.userId)?.name || member.userName || member.userId;
 }
 
-/** Danh sách chỉ đọc: "Fanpage: A 5% · Pháp lý: B 10%, C 8%". */
+/** Danh sách chỉ đọc: "Fanpage: A 5% · Phụ trách: D 10% · Pháp lý: B 10%, C 8%". */
 export function CommissionMembersSummary({
   members,
   users = [],
@@ -40,6 +41,7 @@ export function CommissionMembersSummary({
   const t = useT();
   if (!members?.length) return <>—</>;
   const fanpage = members.filter((m) => m.role === "FANPAGE");
+  const manager = members.filter((m) => m.role === "MANAGER");
   const legal = members.filter((m) => m.role === "LEGAL");
   const part = (list: CommissionMember[]) =>
     list.map((m) => `${userLabel(users, m)} ${m.percent}%`).join(", ");
@@ -48,6 +50,11 @@ export function CommissionMembersSummary({
       {fanpage.length ? (
         <span>
           {t("order.commissionFanpage")}: {part(fanpage)}
+        </span>
+      ) : null}
+      {manager.length ? (
+        <span>
+          {t("order.commissionManager")}: {part(manager)}
         </span>
       ) : null}
       <span>
@@ -73,10 +80,17 @@ function CommissionMembersEditor({
   const t = useT();
   const list = value ?? [];
   const fanpage = list.find((m) => m.role === "FANPAGE");
+  const manager = list.find((m) => m.role === "MANAGER");
   const legal = list.filter((m) => m.role === "LEGAL");
   const options = users.map((u) => ({ value: u.id, label: u.name }));
+  const emitAll = (
+    nextFanpage: CommissionMember | undefined,
+    nextManager: CommissionMember | undefined,
+    nextLegal: CommissionMember[],
+  ) => onChange?.([...(nextFanpage ? [nextFanpage] : []), ...(nextManager ? [nextManager] : []), ...nextLegal]);
   const emit = (nextFanpage: CommissionMember | undefined, nextLegal: CommissionMember[]) =>
-    onChange?.([...(nextFanpage ? [nextFanpage] : []), ...nextLegal]);
+    emitAll(nextFanpage, manager, nextLegal);
+  const emitManager = (nextManager: CommissionMember | undefined) => emitAll(fanpage, nextManager, legal);
 
   const percentInput = (percent: number | undefined, set: (p: number) => void) => (
     <InputNumber
@@ -105,7 +119,7 @@ function CommissionMembersEditor({
           onChange={(userId?: string) =>
             emit(
               userId
-                ? { userId, role: "FANPAGE", percent: fanpage?.percent ?? DEFAULT_COMMISSION_PERCENT }
+                ? { userId, role: "FANPAGE", percent: fanpage?.percent ?? DEFAULT_ROLE_PERCENT.FANPAGE }
                 : undefined,
               legal,
             )
@@ -114,6 +128,27 @@ function CommissionMembersEditor({
         {fanpage
           ? percentInput(fanpage.percent, (p) => emit({ ...fanpage, percent: p }, legal))
           : null}
+      </Space.Compact>
+
+      <Typography.Text type="secondary">{t("order.commissionManager")}</Typography.Text>
+      <Space.Compact style={{ width: "100%" }}>
+        <Select
+          allowClear
+          showSearch
+          optionFilterProp="label"
+          placeholder={t("order.commissionNoManager")}
+          style={{ flex: 1 }}
+          options={options}
+          value={manager?.userId}
+          onChange={(userId?: string) =>
+            emitManager(
+              userId
+                ? { userId, role: "MANAGER", percent: manager?.percent ?? DEFAULT_ROLE_PERCENT.MANAGER }
+                : undefined,
+            )
+          }
+        />
+        {manager ? percentInput(manager.percent, (p) => emitManager({ ...manager, percent: p })) : null}
       </Space.Compact>
 
       <Typography.Text type="secondary">{t("order.commissionLegal")}</Typography.Text>
@@ -150,7 +185,7 @@ function CommissionMembersEditor({
         icon={<PlusOutlined />}
         block
         onClick={() =>
-          emit(fanpage, [...legal, { userId: "", role: "LEGAL", percent: DEFAULT_COMMISSION_PERCENT }])
+          emit(fanpage, [...legal, { userId: "", role: "LEGAL", percent: DEFAULT_ROLE_PERCENT.LEGAL }])
         }
       >
         {t("order.commissionAddLegal")}
