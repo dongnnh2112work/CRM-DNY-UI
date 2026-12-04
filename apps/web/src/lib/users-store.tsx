@@ -2,7 +2,7 @@
 
 import { createContext, useCallback, useContext, useMemo, useRef, useState, type ReactNode } from "react";
 import { useAppConfig } from "@/components/providers/antd-provider";
-import { translateRoleLabel, tt } from "@/lib/i18n";
+import { translateRoleLabel } from "@/lib/i18n";
 import { PAGE_PERMISSIONS_CONFIG_KEY, parseConfigValue, persistAndVerifyConfig } from "@/modules/config/api";
 import {
   BUILT_IN_ROLES,
@@ -10,7 +10,6 @@ import {
   emptyPagePermissions,
   normalizePagePermissions,
   SYSTEM_PAGES,
-  slugifyRoleKey,
   type AppUser,
   type RoleDefinition,
   type RolePagePermissions,
@@ -32,8 +31,6 @@ type UsersContextValue = {
   updateUser: (id: string, patch: Partial<AppUser>) => void;
   setUserStatus: (id: string, status: UserStatus) => void;
   updateRolePermissions: (role: UserRole, matrix: RolePagePermissions) => Promise<void>;
-  createRole: (label: string, baseRoleKey?: string) => Promise<RoleDefinition>;
-  deleteRole: (roleKey: string) => Promise<{ ok: boolean; reason?: string }>;
   loginAs: (userId: string) => void;
   logout: () => void;
   replaceUsers: (items: AppUser[], currentUserId?: string) => void;
@@ -137,52 +134,6 @@ export function UsersProvider({ children }: { children: ReactNode }) {
     [persistRolePermissions],
   );
 
-  const createRole = useCallback(
-    async (label: string, baseRoleKey?: string) => {
-      const trimmed = label.trim();
-      const current = rolePermissionsRef.current;
-      const existingKeys = new Set([...roles.map((r) => r.key), ...Object.keys(current)]);
-      let finalKey = slugifyRoleKey(trimmed);
-      let n = 2;
-      while (existingKeys.has(finalKey)) {
-        finalKey = `${slugifyRoleKey(trimmed)}_${n++}`;
-      }
-      const def = { key: finalKey, label: trimmed, builtin: false as const };
-      const base =
-        (baseRoleKey && current[baseRoleKey]) || current.staff || emptyPagePermissions();
-      const next = { ...current, [finalKey]: structuredClone(base) };
-      setRoles((prev) => [...prev, def]);
-      try {
-        await persistRolePermissions(next);
-      } catch (err) {
-        setRoles((prev) => prev.filter((r) => r.key !== def.key));
-        throw err;
-      }
-      return def;
-    },
-    [persistRolePermissions, roles],
-  );
-
-  const deleteRole = useCallback(
-    async (roleKey: string) => {
-      const def = roles.find((r) => r.key === roleKey);
-      if (!def) return { ok: false, reason: tt("user.roleNotFound") };
-      if (def.builtin) return { ok: false, reason: tt("user.cannotDeleteBuiltin") };
-      const prevRoles = roles;
-      const next = { ...rolePermissionsRef.current };
-      delete next[roleKey];
-      setRoles((prev) => prev.filter((r) => r.key !== roleKey));
-      try {
-        await persistRolePermissions(next);
-      } catch (err) {
-        setRoles(prevRoles);
-        throw err;
-      }
-      return { ok: true };
-    },
-    [persistRolePermissions, roles],
-  );
-
   const loginAs = useCallback((userId: string) => {
     setCurrentUserId(userId);
   }, []);
@@ -257,8 +208,6 @@ export function UsersProvider({ children }: { children: ReactNode }) {
       updateUser,
       setUserStatus,
       updateRolePermissions,
-      createRole,
-      deleteRole,
       loginAs,
       logout,
       replaceUsers,
@@ -279,8 +228,6 @@ export function UsersProvider({ children }: { children: ReactNode }) {
       updateUser,
       setUserStatus,
       updateRolePermissions,
-      createRole,
-      deleteRole,
       loginAs,
       logout,
       replaceUsers,

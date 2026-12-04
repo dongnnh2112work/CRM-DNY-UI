@@ -6,6 +6,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { PageHeader } from "@/components/shared/page-header";
 import { PermissionGroupEditor } from "@/components/users/permission-group-editor";
 import { ReassignPendingConfirmModal } from "@/components/users/reassign-pending-confirm";
+import { RoleCreateModal } from "@/components/users/role-create-modal";
 import { ALL_PERMISSION_CODES, permissionTitle } from "@/lib/permission-catalog";
 import { canReplaceRoleGroups } from "@/lib/permission-consistency";
 import { ds } from "@/lib/design-tokens";
@@ -85,6 +86,8 @@ export function RolePermissionGroupsAdmin({
   const [catalog, setCatalog] = useState<IdentityPermission[]>([]);
   const [editorOpen, setEditorOpen] = useState(false);
   const [editingGroup, setEditingGroup] = useState<IdentityPermissionGroup | null>(null);
+  const [roleCreateOpen, setRoleCreateOpen] = useState(false);
+  const [roleCreateSession, setRoleCreateSession] = useState(0);
   const [roleId, setRoleId] = useState<string | null>(null);
   const [draftCodes, setDraftCodes] = useState<string[]>([]);
   const [loadedCodes, setLoadedCodes] = useState<string[]>([]);
@@ -425,6 +428,19 @@ export function RolePermissionGroupsAdmin({
     </Button>
   ) : null;
 
+  // Creating a role is gated by the permission itself (role.manage), not by any role name.
+  const addRoleButton = canManageRoles ? (
+    <Button
+      icon={<PlusOutlined />}
+      onClick={() => {
+        setRoleCreateSession((n) => n + 1);
+        setRoleCreateOpen(true);
+      }}
+    >
+      {t("user.addRole")}
+    </Button>
+  ) : null;
+
   const saveButton = allowed ? (
     <Button
       type="primary"
@@ -438,6 +454,7 @@ export function RolePermissionGroupsAdmin({
 
   const headerActions = (
     <Space wrap>
+      {addRoleButton}
       {createGroupButton}
       {saveButton}
     </Space>
@@ -620,6 +637,16 @@ export function RolePermissionGroupsAdmin({
           if (!editingGroup) {
             setDraftCodes((prev) => (prev.includes(next.code) ? prev : [...prev, next.code]));
           }
+        }}
+      />
+      <RoleCreateModal
+        key={roleCreateSession}
+        open={roleCreateOpen}
+        onClose={() => setRoleCreateOpen(false)}
+        groups={groups}
+        onCreated={(role) => {
+          setRoles((prev) => [...prev.filter((item) => item.id !== role.id), role]);
+          setRoleId(role.id);
         }}
       />
       <ReassignPendingConfirmModal
