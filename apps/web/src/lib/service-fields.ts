@@ -70,8 +70,12 @@ export function splitServiceFormValues(
       name: String(values.name ?? ""),
       category: String(values.category ?? ""),
       processingDays: Number(values.processingDays),
+      // Ô không bắt buộc: để trống thì dùng mặc định (Number(null) = 0 sẽ bị kẹp về 1 tháng).
       licenseExpiryWarnMonths: licenseWarnMonthsOf({
-        licenseExpiryWarnMonths: Number(values.licenseExpiryWarnMonths),
+        licenseExpiryWarnMonths:
+          values.licenseExpiryWarnMonths == null || values.licenseExpiryWarnMonths === ""
+            ? undefined
+            : Number(values.licenseExpiryWarnMonths),
       }),
       ...(status ? { status } : {}),
     },

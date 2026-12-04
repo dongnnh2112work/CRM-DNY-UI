@@ -128,18 +128,13 @@ export function duplicatePhoneCustomer(
   });
 }
 
-export function expensePayeeIssue(input: {
-  payeeName?: string | null;
-  bankAccount?: string | null;
-  bankName?: string | null;
-}): "payee" | "account" | "bank" | null {
+/** Chỉ người nhận là bắt buộc; STK và ngân hàng có thể để trống (góp ý DNY). */
+export function expensePayeeIssue(input: { payeeName?: string | null }): "payee" | null {
   if (!String(input.payeeName ?? "").trim()) return "payee";
-  if (!String(input.bankAccount ?? "").trim()) return "account";
-  if (!String(input.bankName ?? "").trim()) return "bank";
   return null;
 }
 
-export function expenseReadyToApprove(expense: Pick<OrderExpense, "payeeName" | "bankAccount" | "bankName">): boolean {
+export function expenseReadyToApprove(expense: Pick<OrderExpense, "payeeName">): boolean {
   return expensePayeeIssue(expense) == null;
 }
 

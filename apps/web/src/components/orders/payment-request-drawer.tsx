@@ -18,6 +18,7 @@ import { useNotifications } from "@/lib/notifications-store";
 import type { Order } from "@/lib/types";
 import { useUsers } from "@/lib/users-store";
 import { expensesApi } from "@/modules/expenses/api";
+import { joinBankDescription } from "@/modules/expenses/map-to-ui";
 import { mapApiExpenseToUi } from "@/modules/expenses/map-to-ui";
 import { useT } from "@/lib/use-t";
 
@@ -180,21 +181,8 @@ export function PaymentRequestDrawer({
           const payeeName = values.payeeName?.trim() ?? "";
           const bankAccount = values.bankAccount?.trim() ?? "";
           const bankName = values.bankName?.trim() ?? "";
-          const payeeIssue = expensePayeeIssue({ payeeName, bankAccount, bankName });
-          if (payeeIssue === "payee") {
+          if (expensePayeeIssue({ payeeName }) === "payee") {
             message.error(t("expense.payeeRequired"));
-            savingRef.current = false;
-            setSaving(false);
-            return;
-          }
-          if (payeeIssue === "account") {
-            message.error(t("expense.bankRequired"));
-            savingRef.current = false;
-            setSaving(false);
-            return;
-          }
-          if (payeeIssue === "bank") {
-            message.error(t("expense.bankNameRequired"));
             savingRef.current = false;
             setSaving(false);
             return;
@@ -215,7 +203,7 @@ export function PaymentRequestDrawer({
 
           const title =
             values.title?.trim() || projectName || t("expense.fallbackProject");
-          const description = [bankName, bankAccount].filter(Boolean).join(" · ") || undefined;
+          const description = joinBankDescription(bankName, bankAccount);
 
           try {
             if (orderId) {
@@ -292,18 +280,10 @@ export function PaymentRequestDrawer({
         >
           <Input placeholder={t("expense.payeePlaceholder")} />
         </Form.Item>
-        <Form.Item
-          name="bankAccount"
-          label={t("expense.accountNo")}
-          rules={[{ required: true, whitespace: true, message: t("expense.bankRequired") }]}
-        >
+        <Form.Item name="bankAccount" label={t("expense.accountNo")}>
           <Input placeholder={t("expense.accountPlaceholder")} />
         </Form.Item>
-        <Form.Item
-          name="bankName"
-          label={t("common.bank")}
-          rules={[{ required: true, whitespace: true, message: t("expense.bankNameRequired") }]}
-        >
+        <Form.Item name="bankName" label={t("common.bank")}>
           <Input placeholder={t("expense.bankPlaceholder")} />
         </Form.Item>
         <Form.Item name="title" label={t("common.content")}>
