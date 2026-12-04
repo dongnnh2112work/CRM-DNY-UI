@@ -73,7 +73,6 @@ export function defaultCommissionMembers(assignedUserId?: string, submitterId?: 
 export type CommissionMembersIssue =
   | "legalRequired"
   | "fanpageMaxOne"
-  | "managerMaxOne"
   | "duplicate"
   | "percentRange"
   | "userMissing";
@@ -85,7 +84,6 @@ export function commissionMembersIssue(members: Partial<CommissionMember>[] | un
     return "percentRange";
   }
   if (list.filter((m) => m.role === "FANPAGE").length > 1) return "fanpageMaxOne";
-  if (list.filter((m) => m.role === "MANAGER").length > 1) return "managerMaxOne";
   if (!list.some((m) => m.role === "LEGAL")) return "legalRequired";
   const keys = new Set(list.map((m) => `${m.role}:${m.userId}`));
   if (keys.size !== list.length) return "duplicate";
@@ -124,7 +122,7 @@ export function followAssigneeInMembers(
   if (!members || !nextAssignee || previousAssignee === nextAssignee) return members;
   const manager = members.filter((m) => m.role === "MANAGER");
   if (manager.length > 0) {
-    return manager[0].userId === previousAssignee ? moveRole(members, "MANAGER", previousAssignee, nextAssignee) : members;
+    return manager.some((m) => m.userId === previousAssignee) ? moveRole(members, "MANAGER", previousAssignee, nextAssignee) : members;
   }
   const legal = members.filter((m) => m.role === "LEGAL");
   if (legal.length !== 1 || legal[0].userId !== previousAssignee) return members;

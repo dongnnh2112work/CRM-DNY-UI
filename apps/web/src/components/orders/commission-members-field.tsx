@@ -16,7 +16,6 @@ type UserOption = { id: string; name: string };
 const ISSUE_KEY: Record<CommissionMembersIssue, MessageKey> = {
   legalRequired: "order.commissionLegalRequired",
   fanpageMaxOne: "order.commissionFanpageMaxOne",
-  managerMaxOne: "order.commissionManagerMaxOne",
   duplicate: "order.commissionDuplicate",
   percentRange: "order.commissionRange",
   userMissing: "order.commissionUserMissing",
@@ -80,17 +79,17 @@ function CommissionMembersEditor({
   const t = useT();
   const list = value ?? [];
   const fanpage = list.find((m) => m.role === "FANPAGE");
-  const manager = list.find((m) => m.role === "MANAGER");
+  const manager = list.filter((m) => m.role === "MANAGER");
   const legal = list.filter((m) => m.role === "LEGAL");
   const options = users.map((u) => ({ value: u.id, label: u.name }));
   const emitAll = (
     nextFanpage: CommissionMember | undefined,
-    nextManager: CommissionMember | undefined,
+    nextManager: CommissionMember[],
     nextLegal: CommissionMember[],
-  ) => onChange?.([...(nextFanpage ? [nextFanpage] : []), ...(nextManager ? [nextManager] : []), ...nextLegal]);
+  ) => onChange?.([...(nextFanpage ? [nextFanpage] : []), ...nextManager, ...nextLegal]);
   const emit = (nextFanpage: CommissionMember | undefined, nextLegal: CommissionMember[]) =>
     emitAll(nextFanpage, manager, nextLegal);
-  const emitManager = (nextManager: CommissionMember | undefined) => emitAll(fanpage, nextManager, legal);
+  const emitManager = (nextManager: CommissionMember[]) => emitAll(fanpage, nextManager, legal);
 
   const percentInput = (percent: number | undefined, set: (p: number) => void) => (
     <InputNumber
@@ -131,25 +130,37 @@ function CommissionMembersEditor({
       </Space.Compact>
 
       <Typography.Text type="secondary">{t("order.commissionManager")}</Typography.Text>
-      <Space.Compact style={{ width: "100%" }}>
-        <Select
-          allowClear
-          showSearch
-          optionFilterProp="label"
-          placeholder={t("order.commissionNoManager")}
-          style={{ flex: 1 }}
-          options={options}
-          value={manager?.userId}
-          onChange={(userId?: string) =>
-            emitManager(
-              userId
-                ? { userId, role: "MANAGER", percent: manager?.percent ?? DEFAULT_ROLE_PERCENT.MANAGER }
-                : undefined,
-            )
-          }
-        />
-        {manager ? percentInput(manager.percent, (p) => emitManager({ ...manager, percent: p })) : null}
-      </Space.Compact>
+      {manager.map((m, index) => (
+        <Space.Compact key={`${index}-${m.userId}`} style={{ width: "100%" }}>
+          <Select
+            showSearch
+            optionFilterProp="label"
+            style={{ flex: 1 }}
+            options={options}
+            value={m.userId || undefined}
+            onChange={(userId: string) =>
+              emitManager(manager.map((row, i) => (i === index ? { ...row, userId, userName: undefined } : row)))
+            }
+          />
+          {percentInput(m.percent, (p) =>
+            emitManager(manager.map((row, i) => (i === index ? { ...row, percent: p } : row))),
+          )}
+          <Button
+            icon={<MinusCircleOutlined />}
+            onClick={() => emitManager(manager.filter((_, i) => i !== index))}
+          />
+        </Space.Compact>
+      ))}
+      <Button
+        type="dashed"
+        icon={<PlusOutlined />}
+        block
+        onClick={() =>
+          emitManager([...manager, { userId: "", role: "MANAGER", percent: DEFAULT_ROLE_PERCENT.MANAGER }])
+        }
+      >
+        {t("order.commissionAddManager")}
+      </Button>
 
       <Typography.Text type="secondary">{t("order.commissionLegal")}</Typography.Text>
       {legal.map((m, index) => (

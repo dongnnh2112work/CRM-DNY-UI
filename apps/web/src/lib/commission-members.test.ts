@@ -55,11 +55,15 @@ describe("splitOrderCommission (công thức anh Đức, đơn 10tr)", () => {
     expect(out.remaining).toBe(5_400_000);
   });
 
-  it("Phụ trách = G còn lại × %, không nhận xăng xe", () => {
+  it("mỗi Phụ trách = G còn lại × % riêng, không nhận xăng xe", () => {
     const out = splitOrderCommission({
       g: 10_000_000,
       orderValue: 10_000_000,
-      members: [...members, { userId: "boss", role: "MANAGER", percent: 10 }],
+      members: [
+        ...members,
+        { userId: "boss", role: "MANAGER", percent: 10 },
+        { userId: "boss-2", role: "MANAGER", percent: 5 },
+      ],
       fuel: 100_000,
       fanpageRatio: 1,
     });
@@ -67,6 +71,7 @@ describe("splitOrderCommission (công thức anh Đức, đơn 10tr)", () => {
     expect(out.shares.map((s) => [s.userId, s.role, s.base, s.fuel, s.total])).toEqual([
       ["fan", "FANPAGE", 10_000_000, 0, 500_000],
       ["boss", "MANAGER", 9_400_000, 0, 940_000],
+      ["boss-2", "MANAGER", 9_400_000, 0, 470_000],
       ["legal-1", "LEGAL", 9_400_000, 50_000, 990_000],
       ["legal-2", "LEGAL", 9_400_000, 50_000, 802_000],
     ]);
@@ -171,9 +176,8 @@ describe("helpers", () => {
     const same = defaultCommissionMembers("me", "me");
     expect(same.map((m) => m.role)).toEqual(["MANAGER", "LEGAL"]);
     expect(commissionMembersIssue(same)).toBeNull();
-    expect(
-      commissionMembersIssue([...same, { userId: "x", role: "MANAGER", percent: 10 }]),
-    ).toBe("managerMaxOne");
+    expect(commissionMembersIssue([...same, { userId: "x", role: "MANAGER", percent: 7 }])).toBeNull();
+    expect(commissionMembersIssue([...same, same[0]])).toBe("duplicate");
   });
 
   it("đổi người phụ trách chỉ chuyển phần Phụ trách; đổi người tạo chuyển phần Pháp lý", () => {
