@@ -1007,6 +1007,13 @@ const vi = {
   "user.roleGroupsUnknownAfterSave":
     "Đã gửi lưu nhưng GET /roles/:id chưa trả nhóm quyền — sau reload có thể thấy trống. Cần BE trả permissionGroupCodes.",
   "user.createGroup": "Tạo nhóm quyền",
+  "user.roleCode": "Mã vai trò",
+  "user.roleCodeHint": "Viết hoa, không dấu, chỉ gồm chữ, số và dấu gạch dưới. Ví dụ: KE_TOAN_TRUONG.",
+  "user.roleCreateNamePlaceholder": "Ví dụ: Kế toán trưởng",
+  "user.roleCreateGroups": "Nhóm quyền gán ngay (tùy chọn)",
+  "user.roleCreateNeedName": "Nhập tên vai trò.",
+  "user.roleCreateBadCode": "Mã vai trò chỉ gồm chữ in hoa, số và dấu gạch dưới, bắt đầu bằng chữ.",
+  "user.roleCreateFailed": "Không tạo được vai trò. Mã có thể đã tồn tại.",
   "user.editGroup": "Sửa nhóm quyền",
   "user.deleteGroupTitle": "Xóa nhóm quyền “{name}”?",
   "user.deleteGroupBody":
@@ -2294,6 +2301,13 @@ const en: Record<keyof typeof vi, string> = {
   "user.roleGroupsUnknownAfterSave":
     "Save was sent, but GET /roles/:id still omits groups — reload may look empty. The API should return permissionGroupCodes.",
   "user.createGroup": "Create permission group",
+  "user.roleCode": "Role code",
+  "user.roleCodeHint": "Upper case, no accents; letters, digits and underscores only. Example: CHIEF_ACCOUNTANT.",
+  "user.roleCreateNamePlaceholder": "e.g. Chief accountant",
+  "user.roleCreateGroups": "Permission groups to attach now (optional)",
+  "user.roleCreateNeedName": "Enter a role name.",
+  "user.roleCreateBadCode": "Role code must be upper case letters, digits or underscores, starting with a letter.",
+  "user.roleCreateFailed": "Could not create the role. The code may already exist.",
   "user.editGroup": "Edit permission group",
   "user.deleteGroupTitle": "Delete permission group “{name}”?",
   "user.deleteGroupBody":
@@ -3577,6 +3591,13 @@ const zh: Record<keyof typeof vi, string> = {
   "user.roleGroupsUnknownAfterSave":
     "已提交保存，但 GET /roles/:id 仍未返回权限组 — 刷新后可能显示为空。接口应返回 permissionGroupCodes。",
   "user.createGroup": "创建权限组",
+  "user.roleCode": "角色代码",
+  "user.roleCodeHint": "大写，无重音，仅含字母、数字和下划线。例如：CHIEF_ACCOUNTANT。",
+  "user.roleCreateNamePlaceholder": "例如：财务总监",
+  "user.roleCreateGroups": "现在分配的权限组（可选）",
+  "user.roleCreateNeedName": "请输入角色名称。",
+  "user.roleCreateBadCode": "角色代码只能包含大写字母、数字和下划线，且以字母开头。",
+  "user.roleCreateFailed": "无法创建角色，代码可能已存在。",
   "user.editGroup": "编辑权限组",
   "user.deleteGroupTitle": "删除权限组“{name}”？",
   "user.deleteGroupBody":
