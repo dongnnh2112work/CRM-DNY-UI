@@ -2,6 +2,7 @@
 
 import {
   DollarOutlined,
+  FallOutlined,
   ProjectOutlined,
   TeamOutlined,
   TrophyOutlined,
@@ -25,7 +26,7 @@ import { useOrders } from "@/lib/orders-store";
 import { useOrderStatusConfig } from "@/lib/order-status-store";
 import { usePayments } from "@/lib/payments-store";
 import { upcomingCollectionPayments } from "@/lib/payment-visibility";
-import { buildPayroll, getPayrollScope, payrollSlipActor } from "@/lib/payroll";
+import { buildPayroll, getPayrollScope, monthSpending, payrollSlipActor } from "@/lib/payroll";
 import { canSeeMenuPage } from "@/lib/rbac";
 import { canLoadScope, isListSliceSettled } from "@/lib/route-data-scopes";
 import { useSession } from "@/lib/session/session-provider";
@@ -137,14 +138,22 @@ export default function DashboardPage() {
     isListSliceSettled(listMeta.orders, canLoadScope("orders", apiPerms)) &&
     isListSliceSettled(listMeta.payments, canLoadScope("payments", apiPerms)) &&
     isListSliceSettled(listMeta.expenses, canLoadScope("expenses", apiPerms));
+  const payrollRows = useMemo(
+    () => (payrollReady ? buildPayroll(orders, payments, expenses, thisMonthKey) : []),
+    [payrollReady, orders, payments, expenses, thisMonthKey],
+  );
   const payrollThisMonth = useMemo(() => {
-    if (!payrollReady) return 0;
-    const rows = buildPayroll(orders, payments, expenses, thisMonthKey);
     if (payrollScope === "self") {
-      return rows.find((row) => row.userId === payrollActor?.id)?.total ?? 0;
+      return payrollRows.find((row) => row.userId === payrollActor?.id)?.total ?? 0;
     }
-    return rows.reduce((sum, row) => sum + row.total, 0);
-  }, [payrollReady, orders, payments, expenses, thisMonthKey, payrollScope, payrollActor?.id]);
+    return payrollRows.reduce((sum, row) => sum + row.total, 0);
+  }, [payrollRows, payrollScope, payrollActor?.id]);
+  /** Tổng chi cả công ty: chỉ người xem được bảng lương toàn công ty. */
+  const seeSpending = payrollScope === "all";
+  const spendingThisMonth = useMemo(
+    () => monthSpending(payrollRows, expenses, thisMonthKey),
+    [payrollRows, expenses, thisMonthKey],
+  );
   const payrollHref =
     payrollScope === "self" && payrollActor ? `/payroll/${payrollActor.id}` : "/payroll";
 
@@ -237,6 +246,26 @@ export default function DashboardPage() {
                   </Card>
                 )}
               </Link>
+          </Col>
+          ) : null}
+          {seeSpending ? (
+          <Col xs={24} sm={12} lg={6}>
+            {payrollReady ? (
+              <StatCard
+                title={t("dash.spendingMonth")}
+                value={formatVndDisplay(spendingThisMonth.total)}
+                prefix={<FallOutlined />}
+                accent={ds.danger}
+                description={t("dash.spendingBreakdown", {
+                  expenses: formatVndDisplay(spendingThisMonth.expenses),
+                  fanpage: formatVndDisplay(spendingThisMonth.fanpage),
+                })}
+              />
+            ) : (
+              <Card size="small" className="crm-dash-card" styles={{ body: { padding: 16 } }}>
+                <Skeleton active title={{ width: "60%" }} paragraph={{ rows: 1 }} />
+              </Card>
+            )}
           </Col>
           ) : null}
         </Row>

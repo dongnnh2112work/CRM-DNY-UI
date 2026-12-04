@@ -244,3 +244,26 @@ export function payrollTotalThu(lines: PayrollLine[]): number {
   for (const thu of byOrder.values()) sum += thu;
   return sum;
 }
+
+/**
+ * Tổng chi của công ty trong tháng (Dashboard):
+ * khoản chi đã duyệt (theo tháng duyệt) + hoa hồng trả cho Chuyên viên Fanpage.
+ */
+export function monthSpending(
+  payroll: StaffPayroll[],
+  expenses: OrderExpense[],
+  month: string,
+): { expenses: number; fanpage: number; total: number } {
+  let expenseSum = 0;
+  for (const e of expenses) {
+    if (e.status !== "approved") continue;
+    if (yearMonthOf(e.reviewedAt ?? e.requestedAt) === month) expenseSum += e.amount;
+  }
+  let fanpage = 0;
+  for (const staff of payroll) {
+    for (const line of staff.lines) {
+      if (line.role === "FANPAGE" && line.salary != null) fanpage += line.salary;
+    }
+  }
+  return { expenses: expenseSum, fanpage, total: expenseSum + fanpage };
+}
