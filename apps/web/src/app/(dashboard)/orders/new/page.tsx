@@ -26,6 +26,7 @@ import { useNotifications } from "@/lib/notifications-store";
 import {
   resolveCatalogEntity,
   useOrderFormCatalogs,
+  usePickableUsers,
   usePrefillCustomerOption,
   withCurrentSelectOption,
 } from "@/lib/order-form-catalogs";
@@ -82,7 +83,7 @@ function NewOrderPageContent() {
   const ordersCatalogReady =
     canLoadScope("orders", sessionUser?.permissions) && isListSliceSettled(listMeta.orders, true);
   const { refreshInbox } = useNotifications();
-  const activeUsers = users.filter((u) => u.status === "active");
+  const activeUsers = usePickableUsers(users);
   const [form] = Form.useForm();
   const [saving, setSaving] = useState(false);
   const savingRef = useRef(false);
@@ -439,7 +440,7 @@ function NewOrderPageContent() {
             loading={catalogs.usersLoading}
             options={
               canAssignPeople
-                ? activeUsers.map((u) => ({ value: u.id, label: `${u.name} (${u.role})` }))
+                ? activeUsers.map((u) => ({ value: u.id, label: u.role ? `${u.name} (${u.role})` : u.name }))
                 : sessionUser
                   ? [{ value: sessionUser.id, label: sessionUser.displayName || sessionUser.email }]
                   : []
