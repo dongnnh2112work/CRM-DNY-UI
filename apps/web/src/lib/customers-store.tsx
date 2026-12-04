@@ -70,6 +70,7 @@ export function CustomersProvider({ children }: { children: ReactNode }) {
       legacy,
       seed: CUSTOMER_FIELD_DEFS,
       canManage: opts.canManage,
+      lockedKeys: CUSTOMER_LOCKED_FIELD_KEYS,
     });
     const next = pinFieldAfter(plan.defs, "createdAt", "name", CUSTOMER_FIELD_DEFS);
     setFieldDefs(next);

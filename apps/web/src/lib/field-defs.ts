@@ -14,9 +14,18 @@ export function isReservedCustomFieldKey(key: string, systemKeys: Iterable<strin
   return false;
 }
 
-export function mergeSeedFieldDefs(stored: FieldDefinition[], seed: FieldDefinition[]): FieldDefinition[] {
+/**
+ * Re-add seed columns missing from the stored list. With `keepKeys`, only those keys come back
+ * (the locked system columns): a deletable seed column the user removed stays removed.
+ */
+export function mergeSeedFieldDefs(
+  stored: FieldDefinition[],
+  seed: FieldDefinition[],
+  keepKeys?: Iterable<string>,
+): FieldDefinition[] {
   const have = new Set(stored.map((d) => d.key));
-  const missing = seed.filter((d) => !have.has(d.key));
+  const keep = keepKeys ? new Set(keepKeys) : null;
+  const missing = seed.filter((d) => !have.has(d.key) && (!keep || keep.has(d.key)));
   if (missing.length === 0) return stored;
   return [...stored, ...missing].sort((a, b) => a.order - b.order);
 }
@@ -94,10 +103,17 @@ export function serializeFieldDefs(defs: FieldDefinition[]): { fields: FieldDefi
   return { fields };
 }
 
-/** Remote defs layered over the code seed (new seed columns appear automatically). */
-export function resolveFieldDefs(remote: FieldDefinition[] | null, seed: FieldDefinition[]): FieldDefinition[] {
+/**
+ * Remote defs layered over the code seed. Missing system columns (`keepKeys`, or every seed
+ * column when omitted) come back automatically; deleted deletable columns do not.
+ */
+export function resolveFieldDefs(
+  remote: FieldDefinition[] | null,
+  seed: FieldDefinition[],
+  keepKeys?: Iterable<string>,
+): FieldDefinition[] {
   if (!remote) return seed;
-  return [...mergeSeedFieldDefs(remote, seed)].sort((a, b) => a.order - b.order);
+  return [...mergeSeedFieldDefs(remote, seed, keepKeys)].sort((a, b) => a.order - b.order);
 }
 
 /** User-added columns (anything not in the seed). */
@@ -117,9 +133,11 @@ export function planFieldDefsHydration(args: {
   legacy: FieldDefinition[] | null;
   seed: FieldDefinition[];
   canManage: boolean;
+  /** Seed columns that cannot be deleted; only these are re-added when missing. */
+  lockedKeys?: Iterable<string>;
 }): { defs: FieldDefinition[]; push: FieldDefinition[] | null } {
-  const { remote, legacy, seed, canManage } = args;
-  if (remote) return { defs: resolveFieldDefs(remote, seed), push: null };
+  const { remote, legacy, seed, canManage, lockedKeys } = args;
+  if (remote) return { defs: resolveFieldDefs(remote, seed, lockedKeys), push: null };
   if (canManage && legacy && customFieldDefsOf(legacy, seed).length > 0) {
     const defs = resolveFieldDefs(legacy, seed);
     return { defs, push: defs };
