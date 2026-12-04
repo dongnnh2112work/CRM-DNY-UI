@@ -15,7 +15,12 @@ import { useCustomers } from "@/lib/customers-store";
 import { rememberContractNumber } from "@/lib/entity-lookups";
 import { DISPLAY_DATE_FORMAT, toStorageDate } from "@/lib/format-date";
 import { moneyAmountIssue, signedVndInputProps } from "@/lib/input-validators";
-import { commissionMembersIssue, defaultCommissionMembers, followAssigneeInMembers } from "@/lib/commission-members";
+import {
+  commissionMembersIssue,
+  defaultCommissionMembers,
+  followAssigneeInMembers,
+  followSubmitterInMembers,
+} from "@/lib/commission-members";
 import { CommissionMembersField, commissionIssueMessageKey } from "@/components/orders/commission-members-field";
 import { apiErrorMessage } from "@/lib/http/message";
 import { runExclusive } from "@/lib/save-lock";
@@ -88,6 +93,7 @@ function NewOrderPageContent() {
   const [saving, setSaving] = useState(false);
   const savingRef = useRef(false);
   const assigneeRef = useRef<string | undefined>(undefined);
+  const submitterRef = useRef<string | undefined>(undefined);
   const catalogs = useOrderFormCatalogs(true);
   const knownPrefill = customers.find((customer) => customer.id === prefillCustomerId);
   const prefillCustomer = usePrefillCustomerOption(prefillCustomerId, knownPrefill?.name);
@@ -114,8 +120,10 @@ function NewOrderPageContent() {
     const members = form.getFieldValue("commissionMembers") as CommissionMember[] | undefined;
     if (!members?.length) {
       const assignee = (form.getFieldValue("assignedUserId") as string | undefined) ?? sessionUser.id;
-      form.setFieldValue("commissionMembers", defaultCommissionMembers(assignee));
+      const submitter = (form.getFieldValue("submitterId") as string | undefined) ?? sessionUser.id;
+      form.setFieldValue("commissionMembers", defaultCommissionMembers(assignee, submitter));
       assigneeRef.current = assignee;
+      submitterRef.current = submitter;
     }
   }, [sessionUser, canAssignPeople, form]);
 
@@ -154,13 +162,20 @@ function NewOrderPageContent() {
           if (commissionError) message.error(commissionError);
         }}
         onValuesChange={(changed, all) => {
-          if (!("assignedUserId" in changed)) return;
-          const previous = assigneeRef.current;
-          assigneeRef.current = all.assignedUserId as string | undefined;
+          if (!("assignedUserId" in changed) && !("submitterId" in changed)) return;
           const members = all.commissionMembers as CommissionMember[] | undefined;
-          const next = members?.length
-            ? followAssigneeInMembers(members, previous, assigneeRef.current)
-            : defaultCommissionMembers(assigneeRef.current);
+          let next = members;
+          if ("assignedUserId" in changed) {
+            const previous = assigneeRef.current;
+            assigneeRef.current = all.assignedUserId as string | undefined;
+            next = next?.length ? followAssigneeInMembers(next, previous, assigneeRef.current) : next;
+          }
+          if ("submitterId" in changed) {
+            const previous = submitterRef.current;
+            submitterRef.current = all.submitterId as string | undefined;
+            next = next?.length ? followSubmitterInMembers(next, previous, submitterRef.current) : next;
+          }
+          if (!next?.length) next = defaultCommissionMembers(assigneeRef.current, submitterRef.current);
           if (next !== members) form.setFieldValue("commissionMembers", next);
         }}
         onFinish={async (values) => {
@@ -201,9 +216,10 @@ function NewOrderPageContent() {
               message.error(negative ? t("order.valueNegative") : t("order.valuePositive"));
               return;
             }
-            // Không có quyền: không gửi — BE mặc định người phụ trách là Pháp lý 5%.
+            // Không có quyền: không gửi — BE mặc định người phụ trách là Phụ trách 10%, người tạo là Pháp lý 5%.
             const commissionMembers = canEditCommission
-              ? ((values.commissionMembers as CommissionMember[] | undefined) ?? defaultCommissionMembers(assigned.id))
+              ? ((values.commissionMembers as CommissionMember[] | undefined) ??
+                defaultCommissionMembers(assigned.id, submitter.id))
               : undefined;
             const membersProblem = commissionMembers ? commissionMembersIssue(commissionMembers) : null;
             if (membersProblem) {

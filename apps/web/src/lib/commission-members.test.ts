@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
   commissionMembersIssue,
+  defaultCommissionMembers,
   effectiveCommissionMembers,
   followAssigneeInMembers,
+  followSubmitterInMembers,
   splitEvenly,
   splitOrderCommission,
 } from "@/lib/commission-members";
@@ -51,6 +53,23 @@ describe("splitOrderCommission (công thức anh Đức, đơn 10tr)", () => {
     expect(out.fanpageAmount).toBe(500_000);
     expect(out.shares[0]).toMatchObject({ userId: "fan", base: 10_000_000, total: 500_000 });
     expect(out.remaining).toBe(5_400_000);
+  });
+
+  it("Phụ trách = G còn lại × %, không nhận xăng xe", () => {
+    const out = splitOrderCommission({
+      g: 10_000_000,
+      orderValue: 10_000_000,
+      members: [...members, { userId: "boss", role: "MANAGER", percent: 10 }],
+      fuel: 100_000,
+      fanpageRatio: 1,
+    });
+    expect(out.remaining).toBe(9_400_000);
+    expect(out.shares.map((s) => [s.userId, s.role, s.base, s.fuel, s.total])).toEqual([
+      ["fan", "FANPAGE", 10_000_000, 0, 500_000],
+      ["boss", "MANAGER", 9_400_000, 0, 940_000],
+      ["legal-1", "LEGAL", 9_400_000, 50_000, 990_000],
+      ["legal-2", "LEGAL", 9_400_000, 50_000, 802_000],
+    ]);
   });
 
   it("chia xăng xe lẻ không mất đồng nào", () => {
@@ -142,5 +161,30 @@ describe("helpers", () => {
     const one: CommissionMember[] = [{ userId: "a", role: "LEGAL", percent: 5 }];
     expect(followAssigneeInMembers(one, "a", "b")?.[0].userId).toBe("b");
     expect(followAssigneeInMembers(members, "legal-1", "b")).toBe(members);
+  });
+
+  it("mặc định: người phụ trách là Phụ trách 10%, người tạo là Pháp lý 5%", () => {
+    expect(defaultCommissionMembers("boss", "me")).toEqual([
+      { userId: "boss", role: "MANAGER", percent: 10 },
+      { userId: "me", role: "LEGAL", percent: 5 },
+    ]);
+    const same = defaultCommissionMembers("me", "me");
+    expect(same.map((m) => m.role)).toEqual(["MANAGER", "LEGAL"]);
+    expect(commissionMembersIssue(same)).toBeNull();
+    expect(
+      commissionMembersIssue([...same, { userId: "x", role: "MANAGER", percent: 10 }]),
+    ).toBe("managerMaxOne");
+  });
+
+  it("đổi người phụ trách chỉ chuyển phần Phụ trách; đổi người tạo chuyển phần Pháp lý", () => {
+    const list = defaultCommissionMembers("me", "me");
+    expect(followAssigneeInMembers(list, "me", "boss")).toEqual([
+      { userId: "boss", role: "MANAGER", percent: 10, userName: undefined },
+      { userId: "me", role: "LEGAL", percent: 5 },
+    ]);
+    expect(followSubmitterInMembers(list, "me", "other")).toEqual([
+      { userId: "me", role: "MANAGER", percent: 10 },
+      { userId: "other", role: "LEGAL", percent: 5, userName: undefined },
+    ]);
   });
 });

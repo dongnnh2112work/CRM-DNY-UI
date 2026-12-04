@@ -78,11 +78,11 @@ export type PayrollLine = {
   /** G = thu − chi của đơn trong tháng. */
   net: number;
   /** Vai trò của nhân viên trên đơn. */
-  role: "FANPAGE" | "LEGAL";
+  role: "FANPAGE" | "MANAGER" | "LEGAL";
   /** null khi đơn chưa nhập %. Không dùng 0 im lặng. */
   commissionPercent: number | null;
   commissionMissing: boolean;
-  /** Cơ sở tính %: giá trị đơn (Fanpage) hoặc G còn lại = G − Fanpage − xăng xe (Pháp lý). */
+  /** Cơ sở tính %: giá trị đơn (Fanpage) hoặc G còn lại = G − Fanpage − xăng xe (Phụ trách, Pháp lý). */
   base: number;
   /** Phần theo %; null khi thiếu %. */
   commission: number | null;

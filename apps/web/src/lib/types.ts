@@ -507,12 +507,13 @@ export interface DashboardMetrics {
   commission: { totalPaid: number };
 }
 
-export type CommissionRole = "FANPAGE" | "LEGAL";
+/** FANPAGE: Chuyên viên Fanpage · MANAGER: Phụ trách · LEGAL: Chuyên viên Pháp lý. */
+export type CommissionRole = "FANPAGE" | "MANAGER" | "LEGAL";
 
 export type CommissionMember = {
   userId: string;
   userName?: string;
   role: CommissionRole;
-  /** % (0–100). Mặc định 5. */
+  /** % (0–100). Mặc định: Fanpage 0, Phụ trách 10, Pháp lý 5. */
   percent: number;
 };

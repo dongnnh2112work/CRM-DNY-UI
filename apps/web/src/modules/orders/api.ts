@@ -120,7 +120,7 @@ export type ApiCommissionMember = {
 
 export type CommissionMemberBody = {
   userId: string;
-  role: "FANPAGE" | "LEGAL";
+  role: "FANPAGE" | "MANAGER" | "LEGAL";
   percent: number;
 };
 
