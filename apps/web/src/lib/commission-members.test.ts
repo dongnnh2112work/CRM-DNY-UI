@@ -17,7 +17,7 @@ const members: CommissionMember[] = [
 
 describe("splitOrderCommission (công thức anh Đức, đơn 10tr)", () => {
   it("Fanpage 500k, G còn lại 9,4tr, Pháp lý 990k và 802k", () => {
-    const out = splitOrderCommission({ g: 10_000_000, orderValue: 10_000_000, members, fuel: 100_000, payFanpage: true });
+    const out = splitOrderCommission({ g: 10_000_000, orderValue: 10_000_000, members, fuel: 100_000, fanpageRatio: 1 });
     expect(out.fanpageAmount).toBe(500_000);
     expect(out.remaining).toBe(9_400_000);
     expect(out.shares.map((s) => [s.userId, s.commission, s.fuel, s.total])).toEqual([
@@ -33,21 +33,21 @@ describe("splitOrderCommission (công thức anh Đức, đơn 10tr)", () => {
       orderValue: 10_000_000,
       members: [{ userId: "legal-1", role: "LEGAL", percent: 10 }],
       fuel: 100_000,
-      payFanpage: true,
+      fanpageRatio: 1,
     });
     expect(out.remaining).toBe(9_900_000);
     expect(out.shares[0]).toMatchObject({ commission: 990_000, fuel: 100_000, total: 1_090_000 });
   });
 
-  it("tháng sau không trả Fanpage và xăng xe: Pháp lý tính trên cả thu − chi", () => {
-    const out = splitOrderCommission({ g: 2_000_000, orderValue: 10_000_000, members, fuel: 0, payFanpage: false });
+  it("tháng không có thu: không Fanpage, không xăng xe", () => {
+    const out = splitOrderCommission({ g: 2_000_000, orderValue: 10_000_000, members, fuel: 0, fanpageRatio: 0 });
     expect(out.remaining).toBe(2_000_000);
     expect(out.shares.map((s) => s.userId)).toEqual(["legal-1", "legal-2"]);
     expect(out.shares[0].total).toBe(200_000);
   });
 
-  it("Fanpage tính trên giá trị đơn, không phải tiền thu trong tháng", () => {
-    const out = splitOrderCommission({ g: 6_000_000, orderValue: 10_000_000, members, fuel: 100_000, payFanpage: true });
+  it("Fanpage tính trên giá trị đơn, theo tỷ lệ tiền trả trong tháng", () => {
+    const out = splitOrderCommission({ g: 6_000_000, orderValue: 10_000_000, members, fuel: 100_000, fanpageRatio: 1 });
     expect(out.fanpageAmount).toBe(500_000);
     expect(out.shares[0]).toMatchObject({ userId: "fan", base: 10_000_000, total: 500_000 });
     expect(out.remaining).toBe(5_400_000);
@@ -99,16 +99,16 @@ describe("buildPayroll với nhiều người hưởng", () => {
   it("xăng xe chỉ trả ở tháng đầu có thu; mỗi người một dòng", () => {
     const nov = buildPayroll([order], [payment], [], "2026-11");
     const byUser = new Map(nov.map((s) => [s.userId, s]));
-    // Tháng 11 thu 6tr: Fanpage = 10tr × 5% = 500k; G còn lại = 6tr − 500k − 100k = 5,4tr
-    expect(byUser.get("fan")?.total).toBe(500_000);
-    expect(byUser.get("legal-1")?.total).toBe(540_000 + 50_000);
-    expect(byUser.get("legal-2")?.total).toBe(432_000 + 50_000);
+    // Tháng 11 thu 6tr/10tr: Fanpage = 10tr × 5% × 60% = 300k; G còn lại = 6tr − 300k − 100k = 5,6tr
+    expect(byUser.get("fan")?.total).toBe(300_000);
+    expect(byUser.get("legal-1")?.total).toBe(560_000 + 50_000);
+    expect(byUser.get("legal-2")?.total).toBe(448_000 + 50_000);
 
     const dec = buildPayroll([order], [payment], [], "2026-12");
     const decByUser = new Map(dec.map((s) => [s.userId, s]));
-    // Tháng 12 thu 4tr: Fanpage đã nhận đủ, không xăng xe; G còn lại = 4tr
-    expect(decByUser.has("fan")).toBe(false);
-    expect(decByUser.get("legal-1")?.total).toBe(400_000);
+    // Tháng 12 thu 4tr: Fanpage 200k (tổng 2 tháng = 500k), không xăng xe; G còn lại = 3,8tr
+    expect(decByUser.get("fan")?.total).toBe(200_000);
+    expect(decByUser.get("legal-1")?.total).toBe(380_000);
     expect(decByUser.get("legal-1")?.lines[0].fuel).toBe(0);
   });
 });

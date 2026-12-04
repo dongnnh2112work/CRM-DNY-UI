@@ -124,9 +124,9 @@ export type CommissionShare = {
 
 /**
  * Chia hoa hồng một đơn trong một tháng, theo thứ tự:
- * 1. Fanpage = giá trị đơn × fanpage%, trả một lần (tháng đầu có thu, cùng tháng xăng xe)
+ * 1. Fanpage = giá trị đơn × fanpage%, chia theo tỷ lệ tiền khách trả trong tháng
  * 2. Xăng xe (nếu tháng này trả) chia đều cho Pháp lý
- * 3. G còn lại = G − Fanpage (nếu trả tháng này) − xăng xe, với G = thu − chi trong tháng
+ * 3. G còn lại = G − Fanpage tháng này − xăng xe, với G = thu − chi trong tháng
  * 4. Mỗi Pháp lý = G còn lại × % riêng + phần xăng xe
  * Số âm giữ nguyên (hoàn tiền / chi lớn hơn thu).
  */
@@ -136,14 +136,16 @@ export function splitOrderCommission(input: {
   orderValue: number;
   members: { userId: string; userName?: string; role: CommissionRole; percent: number | null }[];
   fuel: number;
-  /** Tháng này có trả Fanpage không (tháng đầu đơn có thu). */
-  payFanpage: boolean;
+  /** Phần giá trị đơn được trả trong tháng = thu tháng / tổng phải thu (0 nếu không thu). */
+  fanpageRatio: number;
 }): { fanpageAmount: number; fuel: number; remaining: number; shares: CommissionShare[] } {
-  const fanpage = input.payFanpage ? input.members.find((m) => m.role === "FANPAGE") : undefined;
+  const fanpage = input.fanpageRatio !== 0 ? input.members.find((m) => m.role === "FANPAGE") : undefined;
   const legal = input.members.filter((m) => m.role === "LEGAL");
   const fuel = legal.length > 0 ? input.fuel : 0;
   const fanpageAmount =
-    fanpage?.percent != null ? Math.round((fanpage.percent / 100) * input.orderValue) : 0;
+    fanpage?.percent != null
+      ? Math.round((fanpage.percent / 100) * input.orderValue * input.fanpageRatio)
+      : 0;
   const remaining = input.g - fanpageAmount - fuel;
   const fuelShares = splitEvenly(fuel, legal.length);
   const shares: CommissionShare[] = [];

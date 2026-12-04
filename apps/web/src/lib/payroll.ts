@@ -174,13 +174,14 @@ export function buildPayroll(
     const groupPay = payments.find(
       (p) => p.orderId === order.id || p.groupedOrderIds?.includes(order.id),
     );
-    const flow = buildOrderCashflow(
-      allocatePaymentShare(groupPay, order, siblings),
-      expByOrder.get(order.id) ?? [],
-    );
+    const share = allocatePaymentShare(groupPay, order, siblings);
+    const flow = buildOrderCashflow(share, expByOrder.get(order.id) ?? []);
     const row = cashflowForMonth(flow, month);
-    // Xăng xe và Fanpage (theo giá trị đơn) trả một lần, vào tháng đầu đơn có thu.
+    // Xăng xe trả một lần, vào tháng đầu đơn có thu.
     const firstPaidMonth = fuelMonth(flow) === month;
+    // Fanpage = giá trị đơn × %, chia theo tiền khách trả từng tháng.
+    const payable = share?.totalAmount && share.totalAmount > 0 ? share.totalAmount : order.value;
+    const fanpageRatio = payable > 0 ? row.thu / payable : 0;
     const fuel = firstPaidMonth ? FUEL_ALLOWANCE_PER_ORDER : 0;
     if (row.thu === 0 && row.chi === 0 && !firstPaidMonth) continue;
 
@@ -190,7 +191,7 @@ export function buildPayroll(
       orderValue: order.value,
       members: effectiveCommissionMembers(order),
       fuel,
-      payFanpage: firstPaidMonth,
+      fanpageRatio,
     });
 
     for (const share of split.shares) {
