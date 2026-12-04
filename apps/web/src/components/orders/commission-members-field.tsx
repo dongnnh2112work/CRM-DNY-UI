@@ -131,7 +131,7 @@ function CommissionMembersEditor({
 
       <Typography.Text type="secondary">{t("order.commissionManager")}</Typography.Text>
       {manager.map((m, index) => (
-        <Space.Compact key={`${index}-${m.userId}`} style={{ width: "100%" }}>
+        <Space.Compact key={`manager-${index}`} style={{ width: "100%" }}>
           <Select
             showSearch
             optionFilterProp="label"
@@ -164,7 +164,7 @@ function CommissionMembersEditor({
 
       <Typography.Text type="secondary">{t("order.commissionLegal")}</Typography.Text>
       {legal.map((m, index) => (
-        <Space.Compact key={`${index}-${m.userId}`} style={{ width: "100%" }}>
+        <Space.Compact key={`legal-${index}`} style={{ width: "100%" }}>
           <Select
             showSearch
             optionFilterProp="label"
