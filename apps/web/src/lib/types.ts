@@ -57,7 +57,7 @@ export interface AppUser {
 export const BUILT_IN_ROLES: RoleDefinition[] = [
   { key: "super_admin", code: "SUPER_ADMIN", label: "Siêu quản trị", builtin: true },
   { key: "admin", code: "ADMIN", label: "Quản trị", builtin: true },
-  { key: "staff", code: "SALES", label: "Nhân viên", builtin: true },
+  { key: "staff", code: "USER", label: "Nhân viên", builtin: true },
   { key: "accountant", code: "ACCOUNTING", label: "Kế toán", builtin: true },
   { key: "ctv_role", code: "COLLABORATOR", label: "CTV", builtin: true },
 ];

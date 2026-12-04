@@ -1,20 +1,18 @@
 "use client";
 
-import { App, Button, Modal, Popconfirm, Select, Space, Tag, Typography } from "antd";
-import { useCallback, useEffect, useState } from "react";
+import { Alert, App, Button, Modal, Popconfirm, Select, Space, Tag, Typography } from "antd";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { DataTable } from "@/components/shared/data-table";
 import { PageHeader } from "@/components/shared/page-header";
 import { formatDisplayDate } from "@/lib/format-date";
 import { apiErrorMessage } from "@/lib/http/message";
-import { unwrapList } from "@/lib/http/paging";
+import { fetchAllPages, unwrapList } from "@/lib/http/paging";
 import { useNotifications } from "@/lib/notifications-store";
 import { useSession } from "@/lib/session/session-provider";
-import type { MessageKey } from "@/lib/i18n";
 import { useT } from "@/lib/use-t";
 import {
-  APPROVAL_ROLE_CODES,
   identityAdminApi,
-  type ApprovalRoleCode,
+  type IdentityRole,
   type IdentityUser,
 } from "@/modules/identity-admin/api";
 
@@ -22,16 +20,15 @@ function formatWhen(iso?: string) {
   return formatDisplayDate(iso);
 }
 
-const ROLE_LABEL: Record<ApprovalRoleCode, MessageKey> = {
-  SALES: "role.SALES",
-  MANAGER: "role.MANAGER",
-  LAWYER: "role.LAWYER",
-  LEGAL_ASSISTANT: "role.LEGAL_ASSISTANT",
-  ACCOUNTING: "role.ACCOUNTING",
-  ADMIN: "role.ADMIN",
-  SUPER_ADMIN: "role.SUPER_ADMIN",
-  COLLABORATOR: "role.COLLABORATOR",
-};
+/** Pre-select the role the user already holds (e.g. the signup default), only if it still exists. */
+function initialRoleCode(user: IdentityUser | null, roles: IdentityRole[]): string | undefined {
+  const codes = new Set(roles.map((r) => r.code));
+  return user?.roleCodes?.find((code) => codes.has(code));
+}
+
+function isRoleNotFoundError(err: unknown): boolean {
+  return apiErrorMessage(err, "").toLowerCase().includes("rolecodes not found");
+}
 
 export default function PendingUsersPage() {
   const t = useT();
@@ -42,8 +39,46 @@ export default function PendingUsersPage() {
   const [loading, setLoading] = useState(false);
   const [items, setItems] = useState<IdentityUser[]>([]);
   const [approving, setApproving] = useState<IdentityUser | null>(null);
-  const [roleCode, setRoleCode] = useState<ApprovalRoleCode>("SALES");
+  const [roleCode, setRoleCode] = useState<string | undefined>(undefined);
+  const [roles, setRoles] = useState<IdentityRole[]>([]);
+  const [rolesLoading, setRolesLoading] = useState(false);
+  const [rolesError, setRolesError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+
+  /** Always read roles from GET /roles so roles created on the Permissions page show up. */
+  const loadRoles = useCallback(async (): Promise<IdentityRole[]> => {
+    setRolesLoading(true);
+    setRolesError(null);
+    try {
+      const rows = await fetchAllPages<IdentityRole>((page, pageSize) =>
+        identityAdminApi.listRoles({ page, pageSize }),
+      );
+      setRoles(rows);
+      return rows;
+    } catch (err) {
+      setRoles([]);
+      setRolesError(apiErrorMessage(err, t("user.approveRolesLoadFailed")));
+      return [];
+    } finally {
+      setRolesLoading(false);
+    }
+  }, [t]);
+
+  const openApprove = async (user: IdentityUser) => {
+    setApproving(user);
+    setRoleCode(undefined);
+    const rows = await loadRoles();
+    setRoleCode(initialRoleCode(user, rows));
+  };
+
+  const roleOptions = useMemo(
+    () =>
+      roles.map((r) => ({
+        value: r.code,
+        label: r.name && r.name !== r.code ? `${r.name} (${r.code})` : r.code,
+      })),
+    [roles],
+  );
 
   const load = useCallback(async () => {
     if (!allowed) return;
@@ -65,6 +100,16 @@ export default function PendingUsersPage() {
 
   const approve = async () => {
     if (!approving) return;
+    if (!roleCode) {
+      message.error(t("user.selectRole"));
+      return;
+    }
+    if (!roles.some((r) => r.code === roleCode)) {
+      message.error(t("user.approveRoleMissing", { code: roleCode }));
+      void loadRoles();
+      setRoleCode(undefined);
+      return;
+    }
     setSaving(true);
     try {
       await identityAdminApi.setUserRoles(approving.id, [roleCode]);
@@ -72,10 +117,17 @@ export default function PendingUsersPage() {
       message.success(t("user.approvedToast"));
       refreshInbox();
       setApproving(null);
-      setRoleCode("SALES");
+      setRoleCode(undefined);
       await load();
     } catch (err) {
-      message.error(apiErrorMessage(err, t("user.approveFailed")));
+      if (isRoleNotFoundError(err)) {
+        // Role was removed/renamed on the server after the list loaded: say which one and refresh.
+        message.error(t("user.approveRoleMissing", { code: roleCode }));
+        setRoleCode(undefined);
+        void loadRoles();
+      } else {
+        message.error(apiErrorMessage(err, t("user.approveFailed")));
+      }
     } finally {
       setSaving(false);
     }
@@ -140,10 +192,7 @@ export default function PendingUsersPage() {
                 <Button
                   type="primary"
                   size="small"
-                  onClick={() => {
-                    setRoleCode("SALES");
-                    setApproving(row);
-                  }}
+                  onClick={() => void openApprove(row)}
                 >
                   {t("user.approve")}
                 </Button>
@@ -174,6 +223,7 @@ export default function PendingUsersPage() {
         onOk={() => void approve()}
         okText={t("common.confirm")}
         confirmLoading={saving}
+        okButtonProps={{ disabled: !roleCode || rolesLoading }}
         destroyOnHidden
       >
         <Typography.Paragraph type="secondary">{t("user.approveHint")}</Typography.Paragraph>
@@ -187,13 +237,28 @@ export default function PendingUsersPage() {
           <Select
             style={{ width: "100%" }}
             value={roleCode}
-            onChange={(v) => setRoleCode(v)}
-            options={APPROVAL_ROLE_CODES.map((code) => ({
-              value: code,
-              label: `${t(ROLE_LABEL[code])} (${code})`,
-            }))}
+            onChange={(v: string) => setRoleCode(v)}
+            loading={rolesLoading}
+            showSearch
+            optionFilterProp="label"
+            placeholder={t("user.selectRole")}
+            notFoundContent={rolesLoading ? undefined : t("user.approveNoRoles")}
+            options={roleOptions}
           />
         </div>
+        {rolesError ? (
+          <Alert
+            style={{ marginTop: 12 }}
+            type="error"
+            showIcon
+            message={rolesError}
+            action={
+              <Button size="small" onClick={() => void loadRoles()}>
+                {t("user.approveRetry")}
+              </Button>
+            }
+          />
+        ) : null}
       </Modal>
     </>
   );

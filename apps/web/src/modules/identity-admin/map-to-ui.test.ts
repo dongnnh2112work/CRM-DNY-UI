@@ -13,6 +13,7 @@ describe("mapApiRoleCodeToUi", () => {
     expect(mapApiRoleCodeToUi("LAWYER")).toBe("lawyer");
     expect(mapApiRoleCodeToUi("LEGAL_ASSISTANT")).toBe("legal_assistant");
     expect(mapApiRoleCodeToUi("ACCOUNTING")).toBe("accountant");
+    expect(mapApiRoleCodeToUi("USER")).toBe("staff");
     expect(mapApiRoleCodeToUi("SALES")).toBe("staff");
     expect(mapApiRoleCodeToUi("STAFF")).toBe("staff");
     expect(mapApiRoleCodeToUi("COLLABORATOR")).toBe("ctv_role");
@@ -24,6 +25,10 @@ describe("mapApiRoleCodeToUi", () => {
     expect(uiRoleToApiCodes("custom_collab_lead")).toEqual(["CUSTOM_COLLAB_LEAD"]);
     expect(uiRoleToApiCodes("ctv_north")).toEqual(["CTV_NORTH"]);
     expect(uiRoleToApiCodes("manager")).toEqual(["MANAGER"]);
+  });
+
+  it("sends USER for the staff role (SALES was renamed to USER on the backend)", () => {
+    expect(uiRoleToApiCodes("staff")).toEqual(["USER"]);
   });
 });
 
