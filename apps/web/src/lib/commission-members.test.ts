@@ -6,7 +6,7 @@ import {
   splitEvenly,
   splitOrderCommission,
 } from "@/lib/commission-members";
-import { buildPayroll, payrollTotalThu } from "@/lib/payroll";
+import { buildPayroll, monthSpending, payrollTotalThu } from "@/lib/payroll";
 import type { CommissionMember, Order, PaymentRecord } from "@/lib/types";
 
 const members: CommissionMember[] = [
@@ -104,6 +104,15 @@ describe("buildPayroll với nhiều người hưởng", () => {
     expect(byUser.get("legal-1")?.total).toBe(560_000 + 50_000);
     expect(byUser.get("legal-2")?.total).toBe(448_000 + 50_000);
     expect(payrollTotalThu(byUser.get("legal-1")?.lines ?? [])).toBe(6_000_000);
+    const spent = monthSpending(
+      nov,
+      [
+        { id: "e1", orderId: "o1", amount: 200_000, status: "approved", requestedAt: "2026-11-02", reviewedAt: "2026-11-03" },
+        { id: "e2", orderId: "o1", amount: 999_000, status: "pending", requestedAt: "2026-11-02" },
+      ] as unknown as Parameters<typeof monthSpending>[1],
+      "2026-11",
+    );
+    expect(spent).toEqual({ expenses: 200_000, fanpage: 300_000, total: 500_000 });
 
     const dec = buildPayroll([order], [payment], [], "2026-12");
     const decByUser = new Map(dec.map((s) => [s.userId, s]));
