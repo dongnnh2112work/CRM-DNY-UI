@@ -220,12 +220,8 @@ export default function DashboardPage() {
             )}
           </Col>
           ) : null}
+          {payrollScope !== "none" ? (
           <Col xs={24} sm={12} lg={6}>
-            {payrollScope === "none" ? (
-              <Card size="small" className="crm-dash-card" styles={{ body: { padding: 16 } }}>
-                <Typography.Text type="secondary">{t("dash.payrollNoAccess")}</Typography.Text>
-              </Card>
-            ) : (
               <Link href={payrollHref} style={{ color: "inherit", display: "block", height: "100%" }}>
                 {payrollReady ? (
                   <StatCard
@@ -241,8 +237,8 @@ export default function DashboardPage() {
                   </Card>
                 )}
               </Link>
-            )}
           </Col>
+          ) : null}
         </Row>
 
         {seeOrders || seePayments ? (

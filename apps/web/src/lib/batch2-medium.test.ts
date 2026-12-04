@@ -396,7 +396,7 @@ describe("M20 payroll slip session actor", () => {
     expect(mayRenderPayrollSlip(actor)).toBe(true);
     expect(actor).toMatchObject({ id: "user-test", name: "TEST Bee" });
     expect(getPayrollScope(actor, null, [])).toBe("none");
-    expect(getPayrollScope(actor, null, ["order.view"])).toBe("self");
+    expect(getPayrollScope(actor, null, ["order.view"])).toBe("none");
     expect(getPayrollScope(actor, null, ["commission.view"])).toBe("none");
     expect(getPayrollScope(actor, null, ["commission.view", "order.view"])).toBe("all");
   });

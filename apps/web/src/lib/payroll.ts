@@ -11,8 +11,7 @@ import type { Order, OrderExpense, PaymentRecord, RolePagePermissions } from "@/
 /**
  * Live (`apiPermissions` được truyền, kể cả mảng rỗng):
  * - `all` = `commission.view` và `order.view` (bảng cả công ty).
- * - `self` = `order.view` (phiếu của mình). Không có mã "lương của tôi" riêng.
- * - còn lại `none`. `commission.view` không kèm `order.view` không mở bảng công ty.
+ * - còn lại `none`. Chỉ `order.view` (role User) không còn thấy "Lương của tôi" (2026-12-04).
  * Ma trận không tham gia khi đã có phiên BE.
  *
  * Mock (`apiPermissions` undefined): `payroll.edit` → all, `payroll.view === false` → none, còn lại self.
@@ -28,9 +27,7 @@ export function getPayrollScope(
   if (apiPermissions != null) {
     const orderView = apiPermissions.includes("order.view");
     const company = apiPermissions.includes("commission.view") && orderView;
-    if (company) return "all";
-    if (orderView) return "self";
-    return "none";
+    return company ? "all" : "none";
   }
   if (perms?.payroll?.edit) return "all";
   if (perms?.payroll?.view === false) return "none";
