@@ -3,7 +3,7 @@ export type AppLocale = "vi" | "en" | "zh";
 const vi = {
   "cap.commission.edit": "Nhập % hoa hồng trên đơn",
   "order.commissionSplit": "Chia hoa hồng",
-  "order.commissionSplitExtra": "G = thu − chi của đơn trong tháng. Fanpage = G × %. Xăng xe 100.000đ/đơn (tháng đầu có thu) chia đều cho Pháp lý. Mỗi Pháp lý = (G − Fanpage − xăng xe) × % riêng + phần xăng xe.",
+  "order.commissionSplitExtra": "Fanpage = giá trị đơn × %, trả một lần ở tháng đầu đơn có thu. Xăng xe 100.000đ/đơn (cùng tháng đó) chia đều cho Pháp lý. G = thu − chi của đơn trong tháng; mỗi Pháp lý = (G − Fanpage − xăng xe) × % riêng + phần xăng xe.",
   "order.commissionFanpage": "Chuyên viên Fanpage",
   "order.commissionLegal": "Chuyên viên Pháp lý",
   "order.commissionAddLegal": "Thêm Chuyên viên Pháp lý",
@@ -1341,7 +1341,7 @@ const vi = {
 const en: Record<keyof typeof vi, string> = {
   "cap.commission.edit": "Edit order commission %",
   "order.commissionSplit": "Commission split",
-  "order.commissionSplitExtra": "G = order in − out that month. Fanpage = G × %. Fuel 100,000đ per order (first month with income) split evenly across Legal. Each Legal = (G − Fanpage − fuel) × own % + fuel share.",
+  "order.commissionSplitExtra": "Fanpage = order value × %, paid once in the first month with income. Fuel 100,000đ per order (same month) split evenly across Legal. G = order in − out that month; each Legal = (G − Fanpage − fuel) × own % + fuel share.",
   "order.commissionFanpage": "Fanpage specialist",
   "order.commissionLegal": "Legal specialist",
   "order.commissionAddLegal": "Add legal specialist",
@@ -2681,7 +2681,7 @@ const en: Record<keyof typeof vi, string> = {
 const zh: Record<keyof typeof vi, string> = {
   "cap.commission.edit": "编辑订单提成比例",
   "order.commissionSplit": "提成分配",
-  "order.commissionSplitExtra": "G = 当月订单收入 − 支出。Fanpage = G × %。油费每单 100,000đ（首个有收入的月份）由法务平分。每位法务 = (G − Fanpage − 油费) × 个人比例 + 油费份额。",
+  "order.commissionSplitExtra": "Fanpage = 订单金额 × %，在首个有收入的月份一次性支付。油费每单 100,000đ（同月）由法务平分。G = 当月订单收入 − 支出；每位法务 = (G − Fanpage − 油费) × 个人比例 + 油费份额。",
   "order.commissionFanpage": "Fanpage 专员",
   "order.commissionLegal": "法务专员",
   "order.commissionAddLegal": "添加法务专员",
