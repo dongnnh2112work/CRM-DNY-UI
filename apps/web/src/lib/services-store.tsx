@@ -11,6 +11,7 @@ import {
 import { loadJson, removeJson } from "@/lib/demo-storage";
 import { parseFieldDefsConfig, planFieldDefsHydration, serializeFieldDefs } from "@/lib/field-defs";
 import { MOCK_SERVICES, SERVICE_FIELD_DEFS } from "@/lib/mock-services";
+import { SERVICE_LOCKED_FIELD_KEYS } from "@/lib/service-fields";
 import { DEFAULT_LICENSE_WARN_MONTHS, licenseWarnMonthsOf } from "@/lib/order-helpers";
 import type { FieldDefinition, Service, ServiceStatus } from "@/lib/types";
 import { SERVICE_FIELDS_CONFIG_KEY, persistAndVerifyConfig } from "@/modules/config/api";
@@ -70,6 +71,7 @@ export function ServicesProvider({ children }: { children: ReactNode }) {
       legacy,
       seed: SERVICE_FIELD_DEFS,
       canManage: opts.canManage,
+      lockedKeys: SERVICE_LOCKED_FIELD_KEYS,
     });
     setFieldDefs(plan.defs);
     if (plan.push) {

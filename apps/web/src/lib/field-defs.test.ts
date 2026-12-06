@@ -67,6 +67,16 @@ describe("resolveFieldDefs / customFieldDefsOf", () => {
     expect(defs.find((d) => d.key === "name")?.visible).toBe(false);
   });
 
+  it("keeps a deleted deletable seed column deleted, re-adds only locked ones", () => {
+    // SEED[1] ("industry") was deleted by the user; "name" is locked and missing too.
+    const defs = resolveFieldDefs([CUSTOM], SEED, ["name"]);
+    expect(defs.map((d) => d.key)).toEqual(["name", "budget"]);
+  });
+
+  it("deletes a custom column for good", () => {
+    expect(resolveFieldDefs([SEED[0]], SEED, ["name"]).map((d) => d.key)).toEqual(["name"]);
+  });
+
   it("falls back to the seed without remote config", () => {
     expect(resolveFieldDefs(null, SEED)).toEqual(SEED);
   });
@@ -81,6 +91,17 @@ describe("planFieldDefsHydration", () => {
     const plan = planFieldDefsHydration({ remote: [CUSTOM], legacy: [CUSTOM], seed: SEED, canManage: true });
     expect(plan.push).toBeNull();
     expect(plan.defs.map((d) => d.key)).toContain("budget");
+  });
+
+  it("does not bring back a deleted deletable seed column from the server config", () => {
+    const plan = planFieldDefsHydration({
+      remote: [SEED[0]],
+      legacy: null,
+      seed: SEED,
+      canManage: true,
+      lockedKeys: ["name"],
+    });
+    expect(plan.defs.map((d) => d.key)).toEqual(["name"]);
   });
 
   it("pushes legacy custom columns once when the user may manage and the server has none", () => {
