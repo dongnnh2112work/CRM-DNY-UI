@@ -51,8 +51,23 @@ export function mapApiExpenseToUi(
   };
 }
 
-function splitBank(description?: string | null) {
-  if (!description?.includes(" · ")) return { bankName: "", bankAccount: "" };
-  const [bankName, bankAccount] = description.split(" · ");
-  return { bankName: (bankName ?? "").trim(), bankAccount: (bankAccount ?? "").trim() };
+const BANK_SEPARATOR = " · ";
+
+/**
+ * Ngân hàng và STK lưu chung trong description dạng "Ngân hàng · STK".
+ * Luôn giữ dấu phân cách khi có ít nhất một giá trị, để nhập thiếu một ô vẫn đọc lại đúng ô.
+ */
+export function joinBankDescription(bankName?: string | null, bankAccount?: string | null): string | undefined {
+  const name = String(bankName ?? "").trim();
+  const account = String(bankAccount ?? "").trim();
+  if (!name && !account) return undefined;
+  return `${name}${BANK_SEPARATOR}${account}`;
+}
+
+export function splitBank(description?: string | null) {
+  if (!description?.includes(BANK_SEPARATOR.trim())) return { bankName: "", bankAccount: "" };
+  const idx = description.indexOf(BANK_SEPARATOR.trim());
+  const bankName = description.slice(0, idx);
+  const bankAccount = description.slice(idx + BANK_SEPARATOR.trim().length);
+  return { bankName: bankName.trim(), bankAccount: bankAccount.trim() };
 }

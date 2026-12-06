@@ -99,7 +99,6 @@ export function ServiceForm({
       <Form.Item
         name="licenseExpiryWarnMonths"
         label={t("service.licenseWarnMonths")}
-        rules={[{ required: true, message: t("service.enterMonths") }]}
         extra={t("service.licenseWarnExtra")}
       >
         <InputNumber style={{ width: "100%" }} min={1} max={MAX_LICENSE_WARN_MONTHS} />
